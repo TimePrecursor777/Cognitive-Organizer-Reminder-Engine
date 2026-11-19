@@ -1,0 +1,111 @@
+"""Command-line tool.
+
+    python -m core login      sign in to Google (opens your browser once)
+    python -m core sync       download the next 14 days of events
+    python -m core upcoming   list upcoming reminders
+    python -m core next       show the next event and its countdown
+    python -m core watch      keep running: sync every 5 min and print reminders when due
+"""
+import argparse
+import sys
+import time as _time
+from datetime import datetime, timedelta
+
+from . import rules
+from .config import data_dir, db_path
+from .store import Store
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def cmd_login(_args):
+    from .gcal import get_credentials
+    get_credentials()
+    print("Signed in. Your sign-in is saved in", data_dir())
+
+
+def cmd_sync(args, store=None):
+    from .gcal import fetch_events
+    store = store or Store(db_path())
+    events = fetch_events(days_ahead=args.days)
+    store.replace_events(events)
+    print(f"Synced {len(events)} events for the next {args.days} days.")
+    return store
+
+
+def cmd_upcoming(args):
+    store = Store(db_path())
+    now = _now()
+    rs = rules.upcoming_reminders(store.events(), now)[: args.limit]
+    if not rs:
+        print("No upcoming reminders. Try `python -m core sync` first.")
+    for r in rs:
+        print(f"{r.at:%a %d %b %H:%M}  [{r.kind:<15}] {r.message}")
+
+
+def ring_bar(fraction: float, leds: int = 24) -> str:
+    lit = round(fraction * leds)
+    return "[" + "#" * lit + "." * (leds - lit) + "]"
+
+
+def cmd_next(_args):
+    store = Store(db_path())
+    now = _now()
+    ev = rules.next_event(store.events(), now)
+    if not ev:
+        print("Nothing coming up.")
+        return
+    left = ev.start - now
+    frac = rules.countdown_fraction(ev, now)
+    mins = int(left.total_seconds() // 60)
+    print(f"Next: {ev.title} at {ev.start.astimezone():%a %H:%M} ({mins // 60} h {mins % 60} min away)")
+    print(f"Ring: {ring_bar(frac)}")
+
+
+def cmd_watch(args):
+    store = Store(db_path())
+    last_sync = datetime.min.replace(tzinfo=_now().tzinfo)
+    last_check = _now()
+    print("Watching your calendar. Press Ctrl+C to stop.")
+    while True:
+        now = _now()
+        if now - last_sync >= timedelta(minutes=args.sync_minutes):
+            try:
+                cmd_sync(args, store)
+            except Exception as exc:  # keep going offline with the local copy
+                print(f"Sync failed ({exc}); using saved events.")
+            last_sync = now
+        for r in rules.due_reminders(store.events(), last_check, now):
+            key = rules.reminder_key(r)
+            if not store.is_acknowledged(key):
+                print(f"\a{now:%H:%M}  REMINDER: {r.message}")
+                store.acknowledge(key, now)
+        last_check = now
+        _time.sleep(20)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="core", description="CORE desktop program")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("login").set_defaults(func=cmd_login)
+    s = sub.add_parser("sync"); s.add_argument("--days", type=int, default=14); s.set_defaults(func=cmd_sync)
+    u = sub.add_parser("upcoming"); u.add_argument("--limit", type=int, default=20); u.set_defaults(func=cmd_upcoming)
+    sub.add_parser("next").set_defaults(func=cmd_next)
+    w = sub.add_parser("watch")
+    w.add_argument("--days", type=int, default=14)
+    w.add_argument("--sync-minutes", type=int, default=5)
+    w.set_defaults(func=cmd_watch)
+    args = p.parse_args(argv)
+    try:
+        args.func(args)
+    except FileNotFoundError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+
+
+if __name__ == "__main__":
+    main()
