@@ -125,3 +125,16 @@ class TimeWordsWithAITests(unittest.TestCase):
         smart.capture(s, "movie at midnight", NOW, client=FakeClient(
             {"title": "Watch the movie", "minutes": 120, "place": None, "event": None}))
         self.assertEqual(s.tasks()[0].due, datetime(2026, 11, 21, 0, 0, tzinfo=timezone.utc))
+
+
+class LengthTests(unittest.TestCase):
+    def test_written_length_wins_and_guess_is_rounded(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            s = Store(Path(d) / "t.db")
+            odd = {"title": "Break with Jimmy", "minutes": 39, "place": None, "event": None,
+                   "before_event": False, "category": "general", "priority": 2}
+            r = smart.capture(s, "half hour break with jimmy", NOW, client=FakeClient(odd))
+            self.assertEqual(s.get_task(r.task_id).estimated_minutes, 30)
+            r = smart.capture(s, "tidy my desk sometime", NOW, client=FakeClient(odd))
+            self.assertEqual(s.get_task(r.task_id).estimated_minutes, 45)  # 39 rounds to 45

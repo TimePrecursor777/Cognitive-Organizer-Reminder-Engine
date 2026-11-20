@@ -68,6 +68,8 @@ def _save_rule(store: Store, text: str, now: datetime, timetable=None) -> Result
     bus = _bus_anchor(store, c, now, timetable)
     if bus:
         return bus
+    if c.minutes and "estimated_minutes" not in c.fields:
+        c.fields["estimated_minutes"] = c.minutes  # "half hour break" means 30 minutes
     task_id = store.add_task(c.title, c.due, now, **c.fields)
     note = ""
     if c.split:
@@ -126,7 +128,10 @@ def capture(store: Store, text: str, now: datetime, answers: dict | None = None,
                       used_ai=True)
 
     event = events[u.event_index - 1] if u.event_index else None
-    minutes = u.minutes + (2 * trip if trip else 0)  # there and back
+    # A length the person wrote ("half hour break") wins. Otherwise the model's guess is rounded to a
+    # sensible size, because small models give odd numbers like 39.
+    base = rule.minutes or _tidy_minutes(u.minutes)
+    minutes = base + (2 * trip if trip else 0)  # there and back
     due = rule.due
     if event and u.before_event:  # "before my 4pm appointment": due when you have to leave
         due = event.start - timedelta(minutes=store.walk_buffer_minutes())
@@ -139,6 +144,12 @@ def capture(store: Store, text: str, now: datetime, answers: dict | None = None,
         note = f" for {event.title} at {event.start.astimezone():%H:%M}"
         _ensure_anchor(store, event, now)
     return Result(task_id, _summary(u.title, minutes, blocker, due, note), used_ai=True)
+
+
+def _tidy_minutes(minutes: int) -> int:
+    """Round a guessed length to the nearest of a few ordinary sizes."""
+    sizes = (5, 10, 15, 20, 30, 45, 60, 90, 120, 180)
+    return min(sizes, key=lambda s: abs(s - minutes))
 
 
 def _ensure_anchor(store: Store, event, now: datetime) -> None:

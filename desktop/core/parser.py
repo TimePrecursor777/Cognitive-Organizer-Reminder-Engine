@@ -24,6 +24,9 @@ _ANCHOR = re.compile(r"(?<!\S)@([A-Za-z][\w-]*)\s+" + _CLOCK + r"(?!\S)", re.I)
 _FILLER = r"(?:(?:about|around|roughly|approx|like)\s+)?"  # "in about 3 mins"
 _RELATIVE = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(?:(\d+)\s*(?:hours?|hrs?|h))?\s*(?:(\d+)\s*(?:minutes?|mins?|m))?(?!\S)", re.I)
 _RELATIVE_WORDS = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(half an hour|half hour|an hour|a minute|a min)(?!\S)", re.I)
+# a length said in plain words: "half hour break", "a 30 minute run", "2 hours of study"
+_LENGTH = re.compile(r"(?<![\w~:])(?:(half an hour|half hour|an hour)|(\d+)\s*-?\s*(hours?|hrs?|minutes?|mins?))(?![\w:])", re.I)
+_LENGTH_WORDS = {"half an hour": 30, "half hour": 30, "an hour": 60}
 _WORD_MINUTES = {"half an hour": 30, "half hour": 30, "an hour": 60, "a minute": 1, "a min": 1}
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 _FULL_DAY = "|".join(_WEEKDAYS)
@@ -45,6 +48,7 @@ class Capture:
     fields: dict = field(default_factory=dict)  # ready for Store.add_task(**fields)
     anchor_word: str | None = None  # the word after @, e.g. "bus" or "wintec"
     split: bool = False  # !split: break it into dated steps before the due date
+    minutes: int | None = None  # a length written in words ("half hour break"), not a ~tag
 
 
 def _clock(hour: str, minute: str | None, ampm: str | None) -> tuple[int, int]:
@@ -166,4 +170,10 @@ def parse_capture(text: str, now: datetime) -> Capture:
         title = anchor_word.capitalize()
     if not title:
         raise ValueError("Add a title too, for example: Feed cats ~3m !leave")
-    return Capture(title, due, fields, anchor_word, split)
+    minutes = None
+    if "estimated_minutes" not in fields:
+        m = _LENGTH.search(rest)
+        if m:
+            minutes = _LENGTH_WORDS[m[1].lower()] if m[1] else int(m[2]) * (60 if m[3].lower().startswith(("h")) else 1)
+            minutes = min(max(minutes, 1), 480)
+    return Capture(title, due, fields, anchor_word, split, minutes)
