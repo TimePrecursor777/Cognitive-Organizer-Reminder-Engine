@@ -97,6 +97,16 @@ class Store:
                   e.location, e.description, e.link) for e in events],
             )
 
+    def upsert_event(self, e: Event) -> None:
+        """Put one event straight into the local copy (used right after saving it to Google)."""
+        with self.conn:
+            self.conn.execute("DELETE FROM events WHERE id = ? AND calendar = ?", (e.id, e.calendar))
+            self.conn.execute(
+                "INSERT INTO events (id, title, start, end, all_day, calendar, location, description, link)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (e.id, e.title, e.start.isoformat(), e.end.isoformat(), int(e.all_day), e.calendar,
+                 e.location, e.description, e.link))
+
     def events(self) -> list[Event]:
         rows = self.conn.execute(
             "SELECT id, title, start, end, all_day, calendar, location, description, link FROM events ORDER BY start"

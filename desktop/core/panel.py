@@ -104,7 +104,7 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
         }
 
     def ev(e):
-        return {"title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day,
+        return {"id": e.id, "title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day,
                 "location": e.location, "description": e.description[:140]}
 
     return {
@@ -167,7 +167,7 @@ def tasks_state(store: Store, now: datetime) -> dict:
 def calendar_state(store: Store, start: datetime, end: datetime) -> dict:
     """Events and dated tasks that fall between `start` and `end`, for the Calendar tab."""
     def ev(e):
-        return {"title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day,
+        return {"id": e.id, "title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day,
                 "location": e.location, "description": e.description, "link": e.link}
 
     return {
@@ -251,6 +251,35 @@ def sync_now(store: Store) -> int:
     return len(events)
 
 
+def save_event_now(store: Store, body: dict) -> Event:
+    """Validate the form, save it to Google Calendar, and mirror it locally so it shows straight away."""
+    title = str(body.get("title", "")).strip()
+    if not title:
+        raise ValueError("Give the event a title.")
+    try:
+        start = datetime.fromisoformat(str(body.get("start", "")).replace("Z", "+00:00"))
+        end = datetime.fromisoformat(str(body.get("end", "")).replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError("Pick a start and end time.") from None
+    all_day = bool(body.get("all_day"))
+    if all_day:  # whole dates: local midnight, like events synced from Google
+        start, end = start.replace(tzinfo=None).astimezone(), end.replace(tzinfo=None).astimezone()
+        end = max(end, start + timedelta(days=1))
+    elif start.tzinfo is None or end.tzinfo is None:
+        raise ValueError("Pick a start and end time.")
+    elif end <= start:
+        raise ValueError("The end has to be after the start.")
+    try:
+        from . import gcal
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(f"CORE is missing '{exc.name}'; start it with the Python from your .venv-core.") from exc
+    event = gcal.save_event(
+        title, start, end, all_day, str(body.get("location", "")).strip()[:300],
+        str(body.get("description", "")).strip()[:2000], str(body.get("id") or "") or None)
+    store.upsert_event(event)
+    return event
+
+
 def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
     db = db or db_path()
 
@@ -315,6 +344,14 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 except Exception as exc:  # show the reason in the page
                     return self._json(500, {"error": str(exc)})
                 return self._json(200, {"synced": count})
+            if self.path == "/api/event/save":
+                try:
+                    event = save_event_now(store, body)
+                except ValueError as exc:
+                    return self._json(400, {"error": str(exc)})
+                except Exception as exc:  # Google refused, no sign-in, offline...
+                    return self._json(500, {"error": str(exc)})
+                return self._json(200, {"id": event.id})
             if self.path == "/api/done":
                 key = str(body.get("key", ""))
                 valid = {rules.reminder_key(r) for r in active_reminders(store, _now())}

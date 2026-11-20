@@ -292,7 +292,7 @@ def test_event_location_and_description_round_trip(tmp_path):
     s = panel.build_state(store, NOW)
     assert s["next"]["location"] == "Wintec, Hamilton" and s["events"][0]["description"] == "Bring the notes"
     c = panel.calendar_state(store, NOW - timedelta(days=1), NOW + timedelta(days=1))
-    assert c["events"][0]["link"] == e.link
+    assert c["events"][0]["link"] == e.link and c["events"][0]["id"] == "loc"
 
 
 def test_old_event_tables_gain_the_new_columns(tmp_path):
@@ -303,3 +303,44 @@ def test_old_event_tables_gain_the_new_columns(tmp_path):
     c.execute("INSERT INTO events VALUES ('a','Old',?,?,0,'primary')", (NOW.isoformat(), (NOW + timedelta(hours=1)).isoformat()))
     c.commit(); c.close()
     assert Store(db).events()[0].location == ""
+
+
+def test_save_event_adds_and_edits(tmp_path, monkeypatch):
+    from core import gcal
+    store = make_store(tmp_path, [])
+    seen = {}
+
+    def fake_save(title, start, end, all_day=False, location="", description="", event_id=None, calendar_id="primary"):
+        seen.update(title=title, all_day=all_day, event_id=event_id, location=location)
+        return Event(event_id or "new1", title, start, end, all_day, "primary", location, description, "")
+
+    monkeypatch.setattr(gcal, "save_event", fake_save)
+    body = {"title": " Dentist ", "start": "2026-11-24T10:00:00+13:00", "end": "2026-11-24T11:00:00+13:00",
+            "location": "Hamilton"}
+    ev = panel.save_event_now(store, body)
+    assert ev.id == "new1" and store.events()[0].title == "Dentist" and seen["event_id"] is None
+    panel.save_event_now(store, {**body, "id": "new1", "title": "Dentist 2"})
+    assert [e.title for e in store.events()] == ["Dentist 2"] and seen["event_id"] == "new1"
+    day = panel.save_event_now(store, {"title": "Trip", "all_day": True, "start": "2026-11-25", "end": "2026-11-25"})
+    assert day.all_day and day.end - day.start == timedelta(days=1) and day.start.tzinfo
+    assert panel.calendar_state(store, NOW, NOW + timedelta(days=5))["events"]
+
+
+def test_save_event_rejects_bad_forms(tmp_path):
+    import pytest
+    store = make_store(tmp_path, [])
+    good = {"title": "x", "start": "2026-11-24T10:00:00+13:00", "end": "2026-11-24T11:00:00+13:00"}
+    for bad in ({**good, "title": " "}, {**good, "end": good["start"]}, {**good, "start": "nope"},
+                {**good, "start": "2026-11-24T10:00:00"}):
+        with pytest.raises(ValueError):
+            panel.save_event_now(store, bad)
+
+
+def test_old_read_only_token_triggers_new_sign_in(tmp_path, monkeypatch):
+    from core import gcal
+    tok = tmp_path / "token.json"
+    monkeypatch.setattr(gcal, "token_path", lambda: tok)
+    tok.write_text(json.dumps({"scopes": ["https://www.googleapis.com/auth/calendar.readonly"]}))
+    assert not gcal._token_has_scopes()
+    tok.write_text(json.dumps({"scopes": gcal.SCOPES}))
+    assert gcal._token_has_scopes()

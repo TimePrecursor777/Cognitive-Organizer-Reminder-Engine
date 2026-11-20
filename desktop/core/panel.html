@@ -40,6 +40,8 @@
   #menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
   dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text);
            padding: 16px 18px; width: min(520px, 92vw); }
+  #editForm input:not([type=checkbox]), #editForm textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
+  #editForm textarea { resize: vertical; } #editForm label { font-size: 13px; color: var(--muted); }
   dialog::backdrop { background: rgba(0,0,0,.45); }
   .tasksearch { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; width: 100%; margin-top: 8px;
                 border: 1px solid var(--line); background: var(--bg); color: var(--text); }
@@ -389,6 +391,7 @@
     <button id="calNext" class="small" type="button" aria-label="Next">›</button>
     <h2 id="calTitle"></h2>
     <span class="spacer"></span>
+    <button id="addEv" class="small" type="button">+ Event</button>
     <span class="seg"><button id="cvMonth" data-cv="month" type="button">Month</button><button id="cvWeek" data-cv="week" type="button">Week</button></span>
   </div>
   <div id="calBody"></div>
@@ -401,6 +404,23 @@
   <div id="evWhere" style="margin-top:10px"></div>
   <div id="evDesc" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
   <div id="evLink" style="margin-top:12px"></div>
+  <div style="margin-top:12px"><button class="small" id="editEv" type="button">Edit</button></div>
+</dialog>
+
+<dialog id="editDlg">
+  <div class="cardhead"><h2 id="editHead">New event</h2><button class="small" id="closeEdit" type="button">Cancel</button></div>
+  <form id="editForm" style="display:grid;gap:10px;min-width:min(420px,80vw)">
+    <input id="fTitle" placeholder="Title" maxlength="200" required>
+    <label><input id="fAll" type="checkbox"> All day</label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label>Start <input id="fStart" type="datetime-local" required></label>
+      <label>End <input id="fEnd" type="datetime-local" required></label>
+    </div>
+    <input id="fWhere" placeholder="Location (optional)" maxlength="300">
+    <textarea id="fDesc" rows="4" placeholder="Description (optional)" maxlength="2000"></textarea>
+    <div id="fErr" class="note" style="color:var(--bad)"></div>
+    <div><button id="fSave" type="submit">Save to Google Calendar</button></div>
+  </form>
 </dialog>
 
 <dialog id="schedDlg">
@@ -861,7 +881,9 @@ $("calPrev").onclick = () => { calAnchor = calMode === "month" ? new Date(calAnc
 $("calNext").onclick = () => { calAnchor = calMode === "month" ? new Date(calAnchor.getFullYear(), calAnchor.getMonth() + 1, 1) : addDays(calAnchor, 7); loadCal(); };
 $("calToday").onclick = () => { calAnchor = dayStart(new Date()); loadCal(); };
 document.querySelectorAll("[data-cv]").forEach(b => b.onclick = () => { calMode = b.dataset.cv; loadCal(); });
+let editShown = null;
 function showEvent(e) {
+  editShown = e;
   $("evTitle").textContent = e.title;
   $("evWhen").textContent = e.all_day ? `${new Date(e.start).toLocaleDateString([], {weekday: "long", day: "numeric", month: "long"})} · all day`
     : `${fmt(e.start)} – ${time(e.end)}`;
@@ -873,6 +895,54 @@ function showEvent(e) {
   $("evDlg").showModal();
 }
 $("closeEv").onclick = () => $("evDlg").close();
+
+// ---- add / edit events (saved to Google Calendar)
+let editing = null;
+const pad = n => String(n).padStart(2, "0");
+const dateIn = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dtIn = d => `${dateIn(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function fieldType() {  // all-day events use plain dates
+  const all = $("fAll").checked, was = $("fStart").type;
+  const want = all ? "date" : "datetime-local";
+  if (was === want) return;
+  for (const id of ["fStart", "fEnd"]) {
+    const el = $(id), d = el.value ? new Date(el.value.length === 10 ? el.value + "T09:00" : el.value) : null;
+    el.type = want;
+    if (d && !isNaN(d)) el.value = all ? dateIn(d) : dtIn(d);
+  }
+}
+function openEdit(e) {
+  editing = e || null;
+  $("editHead").textContent = e ? "Edit event" : "New event";
+  const base = dayStart(calAnchor), now = new Date();
+  let s = e ? new Date(e.start) : (sameDay(base, now) ? new Date(Math.ceil(now / 3600000) * 3600000) : new Date(base.getTime() + 9 * 3600000));
+  let en = e ? new Date(e.end) : new Date(s.getTime() + 3600000);
+  $("fAll").checked = !!(e && e.all_day);
+  $("fStart").type = $("fEnd").type = $("fAll").checked ? "date" : "datetime-local";
+  if (e && e.all_day) en = addDays(en, -1);  // Google's all-day end is the day after; show the last day
+  const f = d => $("fAll").checked ? dateIn(d) : dtIn(d);
+  $("fTitle").value = e ? e.title : ""; $("fStart").value = f(s); $("fEnd").value = f(en);
+  $("fWhere").value = e ? e.location || "" : ""; $("fDesc").value = e ? e.description || "" : "";
+  $("fErr").textContent = ""; $("evDlg").close(); $("editDlg").showModal();
+}
+$("fAll").onchange = fieldType;
+$("addEv").onclick = () => openEdit(null);
+$("editEv").onclick = () => openEdit(editShown);
+$("closeEdit").onclick = () => $("editDlg").close();
+$("editForm").onsubmit = async ev => {
+  ev.preventDefault();
+  const all = $("fAll").checked, toD = v => new Date(all ? v + "T00:00" : v);
+  let s = toD($("fStart").value), en = toD($("fEnd").value);
+  if (isNaN(s) || isNaN(en)) { $("fErr").textContent = "Pick a start and end."; return; }
+  if (all) en = addDays(en, 1);  // inclusive last day -> Google's exclusive end
+  $("fSave").disabled = true; $("fErr").textContent = "Saving…";
+  try {
+    await post("/api/event/save", {id: editing ? editing.id : "", title: $("fTitle").value, all_day: all,
+      start: all ? dateIn(s) : s.toISOString(), end: all ? dateIn(en) : en.toISOString(), location: $("fWhere").value, description: $("fDesc").value});
+    $("editDlg").close(); loadCal(); load();
+  } catch (err) { $("fErr").textContent = err.message; }
+  $("fSave").disabled = false;
+};
 $("calBody").onclick = ev => {
   const chip = ev.target.closest("[data-ev]");
   if (chip) { const e = calData.events[Number(chip.dataset.ev)]; if (e) showEvent(e); return; }

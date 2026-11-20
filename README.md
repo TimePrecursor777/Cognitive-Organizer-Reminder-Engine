@@ -186,3 +186,7 @@ Tell CORE once which stop is yours and where you get off (stop numbers come from
     python -m core bus dest wintec 14002124 --walk 10
 
 Then `@wintec 9am` (or `Class @wintec 9am`) finds the bus from your stop that gets you to the door by 9, and makes *that bus* the departure. CORE wants you standing at the stop a few minutes early so you don't miss it (5 minutes unless you change it: `python -m core setting bus_stop_cushion_minutes 8`). The Runway counts back from that: the walk to the stop (your walk buffer), then your `!leave` chores. If no direct bus fits, it keeps the time you typed and says so.
+
+## Adding and editing events
+
+In the Calendar tab, press **+ Event** to add one, or click an event and press **Edit**. Changes are saved straight to your Google Calendar. This needs write permission, so the first time you save (or sync) after updating, Google asks you to sign in again once; click through and it remembers.
