@@ -69,6 +69,7 @@
   .tile > svg { position: absolute; width: var(--r); height: var(--r);
                 left: calc((50% - var(--r) / 2) * (1 - var(--p)) + 12px * var(--p));
                 top: calc(12px - 5px * var(--p)); }
+  .tile svg circle.lit { transform-box: fill-box; transform-origin: center; }
   .tile .lab { font-size: calc(12px - 1px * var(--p)); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
   .tile .t { font-weight: 600; font-size: calc(22px - 7px * var(--p)); line-height: 1.2;
              overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
@@ -343,7 +344,7 @@ function human(min) {
 }
 
 // The ring: 60 dots, one per minute of the hour. The green dots left are the minutes left (more than an
-// hour away = a full ring). When a minute is over its dot fades out over about a second, and when the page loads
+// hour away = a full ring). When a minute is over its dot pops: it grows and fades out over about a second, and when the page loads
 // the dots drop away one by one, counterclockwise, down to what is left.
 const DOTS = 60, RING_IDS = ["ring", "ringS"];
 const dotEls = {};
@@ -374,9 +375,17 @@ function paintRing() {
   const colour = !ringStart ? "--off" : left <= 5 ? "--bad" : left <= 15 ? "--orange" : "--ok";
   for (const id of RING_IDS) {
     dotEls[id].forEach((c, i) => {
+      const on = i < (animating ? shown : Math.ceil(shown)), was = c.dataset.on === "1";
+      c.dataset.on = on ? "1" : "0";
       c.style.fill = `var(${colour})`;
-      c.style.transition = animating ? "opacity .08s linear" : "opacity 1s ease-out, fill .5s";
-      c.style.opacity = i < (animating ? shown : Math.ceil(shown)) ? 1 : 0;  // a dot goes out when its minute is over
+      if (was && !on && !animating) {  // a minute is over: the dot pops (grows and fades out, fast then slow)
+        c.style.transition = "none"; c.style.opacity = 0;
+        c.animate([{transform: "scale(1)", opacity: 1}, {transform: "scale(3.6)", opacity: 0}],
+                  {duration: 1000, easing: "cubic-bezier(.05,.7,.2,1)"});
+      } else {
+        c.style.transition = animating ? "opacity .08s linear" : "opacity .4s, fill .5s";
+        c.style.opacity = on ? 1 : 0;
+      }
     });
   }
   if (animating) requestAnimationFrame(paintRing);
