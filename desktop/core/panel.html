@@ -343,7 +343,7 @@ function human(min) {
 }
 
 // The ring: 60 dots, one per minute of the hour. The green dots left are the minutes left (more than an
-// hour away = a full ring). The dot for the minute in progress fades out gradually, and when the page loads
+// hour away = a full ring). When a minute is over its dot fades out over about a second, and when the page loads
 // the dots drop away one by one, counterclockwise, down to what is left.
 const DOTS = 60, RING_IDS = ["ring", "ringS"];
 const dotEls = {};
@@ -375,8 +375,8 @@ function paintRing() {
   for (const id of RING_IDS) {
     dotEls[id].forEach((c, i) => {
       c.style.fill = `var(${colour})`;
-      c.style.transition = animating ? "opacity .08s linear" : "opacity 1s linear, fill .5s";
-      c.style.opacity = Math.max(0, Math.min(1, shown - i));
+      c.style.transition = animating ? "opacity .08s linear" : "opacity 1s ease-out, fill .5s";
+      c.style.opacity = i < (animating ? shown : Math.ceil(shown)) ? 1 : 0;  // a dot goes out when its minute is over
     });
   }
   if (animating) requestAnimationFrame(paintRing);
