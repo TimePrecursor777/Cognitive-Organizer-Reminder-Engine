@@ -30,8 +30,50 @@ def test_parse_due_formats():
 
 
 def test_parse_due_rejects_nonsense():
+    for bad in ("next blursday", "monkey", "5/12/26/1", "abc", "111111-02-11 11:11"):
+        with pytest.raises(ValueError):
+            tasks.parse_due(bad, NOW)
+
+
+def test_day_month_year_new_zealand_order():
+    # NOW is Fri 20 Nov 2026
+    assert tasks.parse_due("5/12/26", NOW) == datetime(2026, 12, 5, 17, 0, tzinfo=TZ)
+    assert tasks.parse_due("05/12/2026", NOW) == datetime(2026, 12, 5, 17, 0, tzinfo=TZ)
+    assert tasks.parse_due("5.12.27", NOW) == datetime(2027, 12, 5, 17, 0, tzinfo=TZ)
+    assert tasks.parse_due("2/11/26", NOW).month == 11  # 2 November, not 11 February
+
+
+def test_two_digit_year_means_2000s():
+    assert tasks.parse_due("1/3/27", NOW).year == 2027
+
+
+def test_missing_year_means_next_occurrence():
+    assert tasks.parse_due("5/12", NOW) == datetime(2026, 12, 5, 17, 0, tzinfo=TZ)
+    assert tasks.parse_due("5/11", NOW) == datetime(2027, 11, 5, 17, 0, tzinfo=TZ)  # already passed this year
+    assert tasks.parse_due("20/11", NOW) == datetime(2026, 11, 20, 17, 0, tzinfo=TZ)  # today still counts
+
+
+def test_weekday_names_mean_the_next_one():
+    assert tasks.parse_due("friday", NOW).date() == datetime(2026, 11, 27).date()  # today is Friday
+    assert tasks.parse_due("next mon", NOW).date() == datetime(2026, 11, 23).date()
+    assert tasks.parse_due("Sunday", NOW).date() == datetime(2026, 11, 22).date()
+
+
+def test_time_can_follow_any_date_style():
+    assert tasks.parse_due("5/12/26 14:30", NOW) == datetime(2026, 12, 5, 14, 30, tzinfo=TZ)
+    assert tasks.parse_due("tomorrow 9:05", NOW) == datetime(2026, 11, 21, 9, 5, tzinfo=TZ)
+    assert tasks.parse_due("friday 08:00", NOW).hour == 8
     with pytest.raises(ValueError):
-        tasks.parse_due("next blursday", NOW)
+        tasks.parse_due("5/12 25:00", NOW)
+
+
+def test_impossible_and_far_away_dates_are_refused():
+    with pytest.raises(ValueError, match="real date"):
+        tasks.parse_due("31/02/26", NOW)
+    with pytest.raises(ValueError, match="looks wrong"):
+        tasks.parse_due("5/12/2099", NOW)
+    with pytest.raises(ValueError, match="looks wrong"):
+        tasks.parse_due("5/12/0026", NOW)
 
 
 # ---- step planning ----
@@ -116,3 +158,50 @@ def test_store_task_lifecycle(tmp_path):
     assert s.set_task_done(c, False, NOW) and c in [t.id for t in s.tasks()]
     assert s.delete_task(a) and [t.id for t in s.tasks()] == [c]  # step deleted with its parent
     assert not s.delete_task(999) and not s.set_task_done(999, True, NOW)
+
+
+def test_done_cascades_to_steps_but_undone_does_not(tmp_path):
+    s = Store(tmp_path / "t.db")
+    parent = s.add_task("Essay", NOW + timedelta(days=9), NOW)
+    step = s.add_task("Draft", NOW + timedelta(days=5), NOW, parent_id=parent)
+    s.set_task_done(parent, True, NOW)
+    assert s.tasks() == []  # both done
+    assert {t.id for t in s.tasks(include_done=True)} == {parent, step}
+    s.set_task_done(parent, False, NOW)
+    assert [t.id for t in s.tasks()] == [parent]  # the step stays done
+
+
+def test_archive_hides_task_and_steps_and_restores(tmp_path):
+    s = Store(tmp_path / "t.db")
+    parent = s.add_task("Essay", NOW + timedelta(days=9), NOW)
+    step = s.add_task("Draft", NOW + timedelta(days=5), NOW, parent_id=parent)
+    other = s.add_task("Laundry", None, NOW)
+    assert s.set_task_archived(parent, True, NOW)
+    assert [t.id for t in s.tasks()] == [other]
+    archived = s.tasks(include_archived=True)
+    assert {t.id for t in archived if t.archived} == {parent, step}
+    assert s.set_task_archived(parent, False, NOW)
+    assert {t.id for t in s.tasks()} == {parent, step, other}
+    assert not s.set_task_archived(999, True, NOW)
+
+
+def test_archived_and_done_tasks_get_no_reminders_or_groups():
+    due = NOW + timedelta(days=5)
+    archived = Task(1, "A", due, None, False, NOW, archived=True)
+    assert tasks.reminders_for_task(archived) == []
+    assert tasks.group_tasks([archived], NOW)["upcoming"] == []
+
+
+def test_old_database_without_archive_column_is_upgraded(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+        due TEXT, parent_id INTEGER, done_at TEXT, created TEXT NOT NULL);
+        INSERT INTO tasks (title, created) VALUES ('Old task', '2026-11-20T10:00:00+13:00');""")
+    conn.commit()
+    conn.close()
+    s = Store(path)
+    (t,) = s.tasks()
+    assert t.title == "Old task" and t.archived is False
+    assert s.set_task_archived(t.id, True, NOW) and s.tasks() == []

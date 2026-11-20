@@ -6,6 +6,7 @@ It only listens on 127.0.0.1, so nothing outside this computer can reach it.
 The same server will later talk to the ESP32 desk device.
 """
 import json
+import sys
 import threading
 import webbrowser
 from datetime import datetime, timedelta
@@ -13,7 +14,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import rules, schedule, tasks
+from . import runway as runway_mod
 from .config import db_path
+from .models import Event
 from .store import Store
 
 DEFAULT_PORT = 8765
@@ -47,7 +50,15 @@ def active_reminders(store: Store, now: datetime) -> list[rules.Reminder]:
     return sorted(out, key=lambda r: r.event.start)
 
 
+def _task_events(store: Store, now: datetime, within: timedelta = timedelta(hours=24)) -> list[Event]:
+    """Tasks due in the next day, shaped like calendar events so "Next up" can count down to them."""
+    return [Event(f"task-{t.id}", t.title, t.due, t.due + timedelta(minutes=max(t.estimated_minutes, 1)),
+                  False, "task")
+            for t in store.tasks() if t.due and now < t.due <= now + within and not t.parent_id]
+
+
 def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_GAP) -> dict:
+    store.generate_routine_tasks(now)  # today's routine chores appear on first look
     events = store.events()
     issues = schedule.issues_since(events, now, min_gap)
     flags: dict[str, set[str]] = {}
@@ -55,11 +66,12 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
         for e in (issue.first, issue.second):
             flags.setdefault(e.id, set()).add(issue.kind)
 
-    nxt = rules.next_event(events, now)
+    nxt = rules.next_event(events + _task_events(store, now), now)
     next_info = None
     if nxt:
         left = nxt.start - now
         next_info = {
+            "source": "task" if nxt.calendar == "task" else "calendar",
             "title": nxt.title,
             "start": _iso(nxt.start),
             "minutes_left": int(left.total_seconds() // 60),
@@ -81,6 +93,7 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
             for i in issues
         ],
         "tasks": tasks_state(store, now),
+        "runway": runway_state(store, events, now),
         "active": [
             {"key": rules.reminder_key(r), "message": r.message, "kind": r.kind,
              "at": _iso(r.at), "event": r.event.title}
@@ -89,32 +102,108 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
     }
 
 
+def runway_state(store: Store, events, now: datetime) -> dict:
+    r = runway_mod.compute(store.tasks(), events, now, store.walk_buffer_minutes())
+    top = r.top
+    return {
+        "mode": r.mode, "label": r.label, "warning": r.warning,
+        "anchor": r.anchor.title if r.anchor else None,
+        "anchor_at": _iso(r.anchor.at) if r.anchor else None,
+        "door": _iso(r.door) if r.door else None,
+        "cutoff": _iso(r.cutoff) if r.cutoff else None,
+        "prep_minutes": r.prep_minutes,
+        "to_door_minutes": r.to_door_minutes,
+        "top": {"title": top.title, "minutes": top.estimated_minutes} if top else None,
+        "queue": [{"title": t.title, "minutes": t.estimated_minutes} for t in r.queue[:5]],
+    }
+
+
 def tasks_state(store: Store, now: datetime) -> dict:
-    all_tasks = store.tasks()
-    titles = {t.id: t.title for t in all_tasks}
+    everything = store.tasks(include_done=True, include_archived=True)
+    titles = {t.id: t.title for t in everything}
 
     def view(t):
         return {"id": t.id, "title": t.title, "due": _iso(t.due) if t.due else None,
-                "parent_title": titles.get(t.parent_id)}
+                "parent_title": titles.get(t.parent_id), "priority": t.priority,
+                "minutes": t.estimated_minutes, "category": t.category,
+                "blocker": t.departure_blocker, "location": t.location_context,
+                "anchor": t.is_anchor}
 
-    groups = tasks.group_tasks(all_tasks, now)
-    return {name: [view(t) for t in items] for name, items in groups.items()}
+    groups = {name: [view(t) for t in items]
+              for name, items in tasks.group_tasks([t for t in everything], now).items()}
+    groups["done"] = [view(t) for t in everything if t.done and not t.archived]
+    groups["archived"] = [view(t) for t in everything if t.archived]
+    return groups
 
 
-def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime) -> int:
+BULK_ACTIONS = ("done", "undone", "archive", "restore", "delete")
+
+
+def bulk_task_action(store: Store, ids: list[int], action: str, now: datetime) -> int:
+    """Apply one action to several tasks. Returns how many tasks were found."""
+    if action not in BULK_ACTIONS:
+        raise ValueError(f"Unknown action '{action}'.")
+    changed = 0
+    for task_id in ids:
+        if action == "done":
+            ok = store.set_task_done(task_id, True, now)
+        elif action == "undone":
+            ok = store.set_task_done(task_id, False, now)
+        elif action == "archive":
+            ok = store.set_task_archived(task_id, True, now)
+        elif action == "restore":
+            ok = store.set_task_done(task_id, False, now) & store.set_task_archived(task_id, False, now)
+        else:
+            ok = store.delete_task(task_id)
+        changed += bool(ok)
+    return changed
+
+
+def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime, **fields) -> int:
+    """`fields` are the optional extras: priority, estimated_minutes, category,
+    departure_blocker, location_context, is_anchor."""
     title = title.strip()
     if not title:
         raise ValueError("Give the task a name.")
     due = tasks.parse_due(due_text, now)
-    task_id = store.add_task(title, due, now)
+    task_id = store.add_task(title, due, now, **fields)
     if split and due:
         for step_title, step_due in tasks.suggest_steps(title, due, now):
             store.add_task(step_title, step_due, now, parent_id=task_id)
     return task_id
 
 
+def capture_task(store: Store, text: str, now: datetime, answers=None, client=None):
+    """Add a task from one line of text (tags or plain English). See smart.capture."""
+    from . import smart
+    return smart.capture(store, text, now, answers, client)
+
+
+def task_fields(body: dict) -> dict:
+    """Pick the optional task fields out of a request body, ignoring anything else."""
+    fields = {}
+    if body.get("priority") not in (None, ""):
+        fields["priority"] = int(body["priority"])
+    if body.get("minutes") not in (None, ""):
+        fields["estimated_minutes"] = int(body["minutes"])
+    if body.get("category"):
+        fields["category"] = str(body["category"])
+    if body.get("location"):
+        fields["location_context"] = str(body["location"])
+    for key, name in (("blocker", "departure_blocker"), ("anchor", "is_anchor")):
+        if body.get(key):
+            fields[name] = True
+    return fields
+
+
 def sync_now(store: Store) -> int:
-    from .gcal import fetch_events
+    try:
+        from .gcal import fetch_events
+    except ModuleNotFoundError as exc:  # usually: CORE was started with the wrong Python
+        raise RuntimeError(
+            f"CORE is running with a Python that is missing '{exc.name}' ({sys.executable}). "
+            "Start it with the Python from your .venv-core, or run: pip install -r desktop/requirements.txt"
+        ) from exc
     events = fetch_events()
     store.replace_events(events)
     return len(events)
@@ -181,13 +270,33 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                     return self._json(404, {"error": "unknown reminder"})
                 store.acknowledge("done|" + key, _now())
                 return self._json(200, {"ok": True})
+            if self.path == "/api/warm":
+                from . import smart
+                smart.warm_up(store)
+                return self._json(200, {"ok": True})
+            if self.path == "/api/capture":
+                try:
+                    answers = {str(k): int(v) for k, v in (body.get("answers") or {}).items()}
+                    result = capture_task(store, str(body.get("text", "")), _now(), answers)
+                except (TypeError, ValueError) as exc:
+                    return self._json(400, {"error": str(exc)})
+                return self._json(200, {"id": result.task_id, "summary": result.summary,
+                                        "needs": result.needs, "ai": result.used_ai})
             if self.path == "/api/task/add":
                 try:
                     task_id = add_task(store, str(body.get("title", "")), str(body.get("due", "")),
-                                       bool(body.get("split")), _now())
+                                       bool(body.get("split")), _now(),
+                                       **task_fields(body))
                 except ValueError as exc:
                     return self._json(400, {"error": str(exc)})
                 return self._json(200, {"id": task_id})
+            if self.path == "/api/task/bulk":
+                try:
+                    ids = [int(i) for i in body.get("ids", [])]
+                    changed = bulk_task_action(store, ids, str(body.get("action", "")), _now())
+                except (TypeError, ValueError) as exc:
+                    return self._json(400, {"error": str(exc)})
+                return self._json(200, {"changed": changed})
             if self.path in ("/api/task/done", "/api/task/delete"):
                 try:
                     task_id = int(body.get("id", 0))

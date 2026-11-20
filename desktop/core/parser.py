@@ -1,0 +1,157 @@
+"""Quick-capture parser: turn one typed line into a task.
+
+    Feed cats ~3m !leave #chore       -> 3-minute home-only chore you must do before leaving
+    @bus 14:30                        -> an anchor event at 14:30 (tomorrow if that has passed)
+    Call the bank in 20m              -> due in 20 minutes
+    Read chapter 4 tomorrow 9am #uni  -> due tomorrow at 9 AM, category uni
+
+Tags can sit anywhere in the line; whatever is left over becomes the title.
+"""
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+CATEGORY_ALIASES = {"code": "coding", "hw": "hardware"}
+
+_DURATION_SIMPLE = re.compile(r"(?<!\S)~(\d+)(h|m)(?!\S)", re.I)
+_DURATION_HM = re.compile(r"(?<!\S)~(\d+)h(\d+)m?(?!\S)", re.I)
+_BLOCKER = re.compile(r"(?<!\S)!(leave|door)(?!\S)", re.I)
+_PRIORITY = re.compile(r"(?<!\S)!(high|low)(?!\S)", re.I)
+_CATEGORY = re.compile(r"(?<!\S)#([A-Za-z][\w-]*)(?!\S)")
+_CLOCK = r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)?"
+_ANCHOR = re.compile(r"(?<!\S)@([A-Za-z][\w-]*)\s+" + _CLOCK + r"(?!\S)", re.I)
+_RELATIVE = re.compile(r"(?<!\S)in\s+(?:(\d+)\s*(?:hours?|hrs?|h))?\s*(?:(\d+)\s*(?:minutes?|mins?|m))?(?!\S)", re.I)
+_WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+_FULL_DAY = "|".join(_WEEKDAYS)
+_SHORT_DAY = "mon|tues?|wed|thu(?:rs?)?|fri|sat|sun"
+# today / tonight / tomorrow / tmr / tmrw, a weekday name (short ones need "on" or "next"),
+# each optionally followed by a time ("tomorrow at 9am", "friday 8pm")
+_DAY = re.compile(
+    r"(?<!\S)(?:(?P<word>today|tonight|tomorrow|tmrw|tmr)|(?:(?:on|next)\s+)?(?P<wd>" + _FULL_DAY + r")"
+    r"|(?:on|next)\s+(?P<wds>" + _SHORT_DAY + r"))"
+    r"(?:\s+(?:at\s+)?(?:(?P<named>noon|midnight)|" + _CLOCK + r"))?(?!\S)", re.I)
+# a bare time: "at 4pm", "at 16:30", "at noon", "at midnight"
+_AT = re.compile(r"(?<!\S)at\s+(?:(?P<named>noon|midnight)|" + _CLOCK + r")(?!\S)", re.I)
+
+
+@dataclass
+class Capture:
+    title: str
+    due: datetime | None = None
+    fields: dict = field(default_factory=dict)  # ready for Store.add_task(**fields)
+    anchor_word: str | None = None  # the word after @, e.g. "bus" or "wintec"
+
+
+def _clock(hour: str, minute: str | None, ampm: str | None) -> tuple[int, int]:
+    h, m = int(hour), int(minute or 0)
+    if ampm:
+        if not 1 <= h <= 12:
+            raise ValueError(f"'{hour}{ampm}' isn't a time.")
+        h = h % 12 + (12 if ampm.lower() == "pm" else 0)
+    if h > 23 or m > 59:
+        raise ValueError(f"'{hour}:{minute or '00'}' isn't a time.")
+    return h, m
+
+
+def _cut(pattern: re.Pattern, text: str):
+    """Find the first match, return (match, text without it)."""
+    m = pattern.search(text)
+    if not m:
+        return None, text
+    return m, (text[:m.start()] + " " + text[m.end():])
+
+
+def _clock_of(m) -> tuple[int, int] | None:
+    """The (hour, minute) written in a day/at match, or None if there isn't a usable one.
+    A bare number like "at 5" isn't a time: it needs am/pm or a colon."""
+    if m["named"]:
+        return (12, 0) if m["named"].lower() == "noon" else (0, 0)
+    hour, minute, ampm = m["hour"], m["minute"], m["ampm"]
+    if hour is None or not (ampm or minute):
+        return None
+    return _clock(hour, minute, ampm)
+
+
+def _parse_when(rest: str, now: datetime):
+    """Find a time phrase in `rest`. Returns (due or None, rest without the phrase)."""
+    m = _DAY.search(rest)
+    if m:
+        t = _clock_of(m)
+        word = (m["word"] or "").lower()
+        if m["word"]:
+            offset = 1 if word in ("tomorrow", "tmrw", "tmr") else 0
+            default = (20, 0) if word == "tonight" else (17, 0)
+            h, mi = t or default
+            due = (now + timedelta(days=offset)).replace(hour=h, minute=mi, second=0, microsecond=0)
+        else:
+            name = (m["wd"] or m["wds"]).lower()
+            target = next(i for i, d in enumerate(_WEEKDAYS) if d.startswith(name[:3]))
+            h, mi = t or (17, 0)
+            days = (target - now.weekday()) % 7
+            due = (now + timedelta(days=days)).replace(hour=h, minute=mi, second=0, microsecond=0)
+            if due <= now:
+                due += timedelta(days=7)
+        end = m.end() if (t or m["named"]) else max(m.end(g) for g in ("word", "wd", "wds") if m[g])
+        return due, rest[:m.start()] + " " + rest[end:]  # a stray number stays in the title
+    m = _AT.search(rest)
+    if m:
+        t = _clock_of(m)
+        if t:
+            due = now.replace(hour=t[0], minute=t[1], second=0, microsecond=0)
+            if due <= now:
+                due += timedelta(days=1)  # "at midnight" means the next one
+            return due, rest[:m.start()] + " " + rest[m.end():]
+    for m in _RELATIVE.finditer(rest):
+        if m[1] or m[2]:
+            due = now + timedelta(hours=int(m[1] or 0), minutes=int(m[2] or 0))
+            return due, rest[:m.start()] + " " + rest[m.end():]
+    return None, rest
+
+
+def parse_capture(text: str, now: datetime) -> Capture:
+    fields: dict = {}
+    due = None
+    rest = text.strip()
+    if not rest:
+        raise ValueError("Type something to capture, for example: Feed cats ~3m !leave #chore")
+
+    m, rest = _cut(_DURATION_HM, rest)
+    if m:
+        fields["estimated_minutes"] = int(m[1]) * 60 + int(m[2])
+    else:
+        m, rest = _cut(_DURATION_SIMPLE, rest)
+        if m:
+            fields["estimated_minutes"] = int(m[1]) * (60 if m[2].lower() == "h" else 1)
+
+    m, rest = _cut(_BLOCKER, rest)
+    if m:
+        fields["departure_blocker"] = True
+        fields["location_context"] = "home_only"
+
+    m, rest = _cut(_PRIORITY, rest)
+    if m:
+        fields["priority"] = 1 if m[1].lower() == "high" else 3
+
+    m, rest = _cut(_CATEGORY, rest)
+    if m:
+        name = m[1].lower()
+        fields["category"] = CATEGORY_ALIASES.get(name, name)
+
+    anchor_word = None
+    m, rest = _cut(_ANCHOR, rest)
+    if m:
+        h, mi = _clock(m[2], m[3], m[4])
+        due = now.replace(hour=h, minute=mi, second=0, microsecond=0)
+        if due <= now:
+            due += timedelta(days=1)
+        fields.update(is_anchor=True, estimated_minutes=0)
+        anchor_word = m[1]
+    else:
+        due, rest = _parse_when(rest, now)
+
+    title = " ".join(rest.split())
+    if not title and anchor_word:
+        title = anchor_word.capitalize()
+    if not title:
+        raise ValueError("Add a title too, for example: Feed cats ~3m !leave")
+    return Capture(title, due, fields, anchor_word)

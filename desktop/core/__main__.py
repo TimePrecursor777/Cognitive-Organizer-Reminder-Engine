@@ -8,7 +8,12 @@
     python -m core panel      open the control panel in your browser
     python -m core tray       run in the background with a tray icon and pop-up reminders
     python -m core autostart  on | off | status: start the tray app when Windows starts
-    python -m core task       add / list / done / delete tasks (things not on your calendar)
+    python -m core task       add / list / done / archive / delete tasks (things not on your calendar)
+    python -m core now        what to do next and when to leave
+    python -m core bus        BUSIT timetable: update | stops | next | plan
+    python -m core capture    quick add with tags: Feed cats ~3m !leave #chore
+    python -m core routine    add / list / delete daily routines
+    python -m core setting    show or change a setting (walk buffer, etc.)
     python -m core watch      keep running: sync every 5 min and print reminders when due
 """
 import argparse
@@ -118,7 +123,10 @@ def cmd_task(args):
         if not args.arg:
             raise ValueError('Give the task a name, for example: task add "Essay" --due 2026-12-04 --split')
         from .panel import add_task
-        task_id = add_task(store, args.arg, args.due or "", args.split, now)
+        task_id = add_task(
+            store, args.arg, args.due or "", args.split, now,
+            priority=args.priority, estimated_minutes=args.minutes, category=args.category,
+            departure_blocker=args.blocker, location_context=args.location, is_anchor=args.anchor)
         steps = [t for t in store.tasks() if t.parent_id == task_id]
         print(f"Added task {task_id}: {args.arg}")
         for t in steps:
@@ -136,14 +144,180 @@ def cmd_task(args):
                 for t in items:
                     due = f"  (due {t.due:%a %d %b %H:%M})" if t.due else ""
                     step = "   - " if t.parent_id else "  "
-                    print(f"{step}[{t.id}] {t.title}{due}")
+                    extra = f"  ~{t.estimated_minutes}m" + ("  !leave" if t.departure_blocker else "")
+                    print(f"{step}[{t.id}] {t.title}{due}{extra}")
     else:
         if not (args.arg or "").isdigit():
             raise ValueError(f"Say which task number: task {args.action} 3  (numbers are in `task list`).")
         task_id = int(args.arg)
-        ok = (store.set_task_done(task_id, True, now) if args.action == "done"
-              else store.delete_task(task_id))
-        print(("Done." if args.action == "done" else "Deleted.") if ok else f"No task with number {task_id}.")
+        actions = {
+            "done": (lambda: store.set_task_done(task_id, True, now), "Marked done."),
+            "undone": (lambda: store.set_task_done(task_id, False, now), "Marked not done."),
+            "archive": (lambda: store.set_task_archived(task_id, True, now), "Archived."),
+            "delete": (lambda: store.delete_task(task_id), "Deleted."),
+        }
+        run, message = actions[args.action]
+        print(message if run() else f"No task with number {task_id}.")
+
+
+def cmd_now(_args):
+    from . import runway
+    store = Store(db_path())
+    now = _now()
+    r = runway.compute(store.tasks(), store.events(), now, store.walk_buffer_minutes())
+    print(r.label)
+    if r.anchor:
+        print(f"Departure: {r.anchor.title} at {r.anchor.at.astimezone():%a %H:%M}; "
+              f"out the door by {r.door.astimezone():%H:%M}; prep {r.prep_minutes}m")
+    if r.warning:
+        print(r.warning)
+    print("Do next:", f"{r.top.title} [{r.top.estimated_minutes}m]" if r.top else "nothing")
+
+
+def cmd_capture(args):
+    from .panel import capture_task
+    store = Store(db_path())
+    text, answers = " ".join(args.text), {}
+    while True:
+        result = capture_task(store, text, _now(), answers)
+        if not result.needs:
+            break
+        for need in result.needs:
+            reply = input(need["question"] + " ").strip()
+            if not reply.isdigit():
+                raise ValueError("Please answer with a number of minutes.")
+            answers[need["place"]] = int(reply)
+    print("Added:", result.summary)
+
+
+def _timetable():
+    from . import gtfs
+    from .config import gtfs_path
+    tt = gtfs.Timetable(gtfs_path())
+    if not tt.is_loaded():
+        raise ValueError("No bus timetable yet. Run: python -m core bus update")
+    return tt
+
+
+def _resolve_stop(tt, text: str) -> tuple[str, str]:
+    matches = tt.find_stops(text, 8)
+    exact = [m for m in matches if m[0] == text or m[2] == text]
+    if len(exact) == 1:
+        matches = exact
+    if not matches:
+        raise ValueError(f"No bus stop matches '{text}'. Try part of the street name, or `bus stops <words>`.")
+    if len(matches) > 1:
+        lines = "\n".join(f"  {sid}  {name}" for sid, name, _ in matches)
+        raise ValueError(f"'{text}' matches several stops. Use the stop number (the first column):\n{lines}")
+    return matches[0][0], matches[0][1]
+
+
+def cmd_bus(args):
+    from . import gtfs
+    from .config import gtfs_path
+    if args.action == "update":
+        import tempfile
+        if args.arg:
+            counts = gtfs.import_zip(args.arg, gtfs_path())
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                dest = f"{tmp}/busit.zip"
+                print("Downloading the BUSIT timetable from Waikato Regional Council...")
+                gtfs.download(gtfs.BUSIT_URL, dest)
+                counts = gtfs.import_zip(dest, gtfs_path())
+        print(f"Loaded {counts['stops']} stops, {counts['routes']} routes and {counts['trips']} trips.")
+        return
+    if args.action == "home":
+        store = Store(db_path())
+        tt = _timetable()
+        sid, name = _resolve_stop(tt, args.arg or "")
+        store.set_setting("home_stop", sid)
+        print(f"Home bus stop set to: {name} ({sid}).")
+        return
+    if args.action == "dest":
+        if not (args.arg and args.name):
+            raise ValueError("Use: bus dest <name> <stop> --walk 10   (for example: bus dest wintec 2124 --walk 10)")
+        store = Store(db_path())
+        tt = _timetable()
+        sid, stop_name = _resolve_stop(tt, args.name)
+        store.set_destination(args.arg, sid, args.walk)
+        print(f"'{args.arg.lower()}': get off at {stop_name}, then a {args.walk} minute walk. "
+              f"Now `@{args.arg.lower()} 9am` finds your bus.")
+        return
+    tt = _timetable()
+    now = _now()
+    if args.action == "stops":
+        found = tt.find_stops(args.arg or "", 20)
+        for sid, name, _ in found:
+            print(f"{sid}  {name}")
+        if not found:
+            print("No stops found.")
+    elif args.action == "next":
+        sid, name = _resolve_stop(tt, args.arg or "")
+        print(f"Next buses from {name}:")
+        deps = tt.departures(sid, now, limit=args.limit, route=args.route)
+        for d in deps:
+            print(f"  {d.at:%a %H:%M}  route {d.route}  {d.headsign}")
+        if not deps:
+            print("  none found (the timetable may have ended; try `bus update`).")
+    elif args.action == "plan":
+        if not (args.arg and args.to and args.arrive_by):
+            raise ValueError("Use: bus plan <from stop> --to <stop> --arrive-by 9:00")
+        a, a_name = _resolve_stop(tt, args.arg)
+        b, b_name = _resolve_stop(tt, args.to)
+        hh, mm = (int(x) for x in args.arrive_by.split(":"))
+        arrive_by = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if arrive_by <= now:
+            arrive_by += timedelta(days=1)
+        j = tt.plan(a, b, arrive_by, not_before=now)
+        if not j:
+            print("No direct bus gets you there in time (changes between buses aren't planned yet).")
+        else:
+            print(f"Take route {j.route} ({j.headsign}) from {a_name}")
+            print(f"  leaves {j.leaves:%a %H:%M}, arrives {j.arrives:%H:%M} at {b_name}")
+            print("  (scheduled times; live bus positions aren't available)")
+
+
+def cmd_ai(_args):
+    from . import smart
+    store = Store(db_path())
+    client = smart.get_client(store)
+    if client.available():
+        print(f"Local AI is ready ({client.model}). Plain sentences like \"deliver metal before my 4pm\" will work.")
+    else:
+        print(f"Local AI isn't ready. Install Ollama from https://ollama.com, then run: ollama pull {client.model}\n"
+              "Until then CORE saves plain sentences as ordinary tasks and still understands tags.")
+
+
+def cmd_routine(args):
+    store = Store(db_path())
+    if args.action == "add":
+        if not args.arg:
+            raise ValueError('Give the routine a name, for example: routine add "Feed cats" --time 07:30 --minutes 3 --blocker')
+        rid = store.add_routine(args.arg, args.time, category=args.category, estimated_minutes=args.minutes,
+                                departure_blocker=args.blocker, location_context=args.location,
+                                weekdays=args.weekdays)
+        print(f"Added routine {rid}: {args.arg} at {args.time}.")
+    elif args.action == "list":
+        rs = store.routines()
+        if not rs:
+            print('No routines. Add one with: routine add "Feed cats" --time 07:30')
+        for r in rs:
+            days = r.weekdays or "every day"
+            print(f"[{r.id}] {r.trigger_time}  {r.title}  ~{r.estimated_minutes}m  ({days})")
+    else:
+        if not (args.arg or "").isdigit():
+            raise ValueError("Say which routine number: routine delete 2")
+        print("Deleted." if store.delete_routine(int(args.arg)) else "No routine with that number.")
+
+
+def cmd_setting(args):
+    store = Store(db_path())
+    if args.value is None:
+        print(f"{args.key} = {store.get_setting(args.key)}")
+    else:
+        store.set_setting(args.key, args.value)
+        print(f"{args.key} = {args.value}")
 
 
 def cmd_watch(args):
@@ -159,6 +333,7 @@ def cmd_watch(args):
             except Exception as exc:  # keep going offline with the local copy
                 print(f"Sync failed ({exc}); using saved events.")
             last_sync = now
+        store.generate_routine_tasks(now)
         notifier.fire_due(store, last_check, now,
                           lambda r: print(f"\a{now:%H:%M}  REMINDER: {r.message}"))
         last_check = now
@@ -167,7 +342,7 @@ def cmd_watch(args):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="core", description="CORE desktop program")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
     sub.add_parser("login").set_defaults(func=cmd_login)
     s = sub.add_parser("sync"); s.add_argument("--days", type=int, default=14); s.set_defaults(func=cmd_sync)
     u = sub.add_parser("upcoming"); u.add_argument("--limit", type=int, default=20); u.set_defaults(func=cmd_upcoming)
@@ -189,16 +364,53 @@ def main(argv=None):
     a.add_argument("action", choices=["on", "off", "status"])
     a.set_defaults(func=cmd_autostart)
     tk = sub.add_parser("task")
-    tk.add_argument("action", choices=["add", "list", "done", "delete"])
+    tk.add_argument("action", choices=["add", "list", "done", "undone", "archive", "delete"])
     tk.add_argument("arg", nargs="?", help="add: the task name. done / delete: the task number")
-    tk.add_argument("--due", help="YYYY-MM-DD or YYYY-MM-DD HH:MM (a date alone means 5 PM)")
+    tk.add_argument("--due", help="e.g. 5/12, 5/12/26, friday, tomorrow, 2026-12-05, optionally with a time like \"5/12 14:30\" (a date alone means 5 PM)")
     tk.add_argument("--split", action="store_true", help="split a big task into steps before its due date")
+    tk.add_argument("--priority", type=int, default=2, choices=[1, 2, 3], help="1 high, 2 normal, 3 low")
+    tk.add_argument("--minutes", type=int, default=5, help="how long it takes (default 5)")
+    tk.add_argument("--category", default="general")
+    tk.add_argument("--blocker", action="store_true", help="must be finished before you leave home")
+    tk.add_argument("--location", default="anywhere", choices=["home_only", "anywhere", "on_the_go"])
+    tk.add_argument("--anchor", action="store_true", help="a hard departure like a bus or appointment")
     tk.set_defaults(func=cmd_task)
+    bs = sub.add_parser("bus", help="bus timetable: update | stops | next | plan | home | dest")
+    bs.add_argument("action", choices=["update", "stops", "next", "plan", "home", "dest"])
+    bs.add_argument("arg", nargs="?", help="update: a downloaded timetable zip (optional). stops: words. next / plan: the stop")
+    bs.add_argument("name", nargs="?", help="dest: the stop you get off at")
+    bs.add_argument("--walk", type=int, default=10, help="dest: minutes to walk from that stop to the door")
+    bs.add_argument("--to", help="plan: where you are going (a stop)")
+    bs.add_argument("--arrive-by", help="plan: HH:MM you must arrive by")
+    bs.add_argument("--route", help="next: only this route, e.g. 21")
+    bs.add_argument("--limit", type=int, default=5)
+    bs.set_defaults(func=cmd_bus)
+    sub.add_parser("ai", help="check that the local AI is installed").set_defaults(func=cmd_ai)
+    sub.add_parser("now", help="what to do next, and how long until you must leave").set_defaults(func=cmd_now)
+    cp = sub.add_parser("capture", help='quick add, e.g. capture Feed cats ~3m !leave #chore')
+    cp.add_argument("text", nargs="+")
+    cp.set_defaults(func=cmd_capture)
+    rt = sub.add_parser("routine")
+    rt.add_argument("action", choices=["add", "list", "delete"])
+    rt.add_argument("arg", nargs="?", help="add: the name. delete: the routine number")
+    rt.add_argument("--time", default="08:00", help="HH:MM the task appears each day")
+    rt.add_argument("--weekdays", default="", help="e.g. 0,1,2,3,4 for Mon-Fri; empty = every day")
+    rt.add_argument("--minutes", type=int, default=5)
+    rt.add_argument("--category", default="general")
+    rt.add_argument("--blocker", action="store_true")
+    rt.add_argument("--location", default="anywhere", choices=["home_only", "anywhere", "on_the_go"])
+    rt.set_defaults(func=cmd_routine)
+    st = sub.add_parser("setting")
+    st.add_argument("key", help="e.g. default_walk_buffer_minutes")
+    st.add_argument("value", nargs="?", help="leave out to just show the current value")
+    st.set_defaults(func=cmd_setting)
     w = sub.add_parser("watch")
     w.add_argument("--days", type=int, default=14)
     w.add_argument("--sync-minutes", type=int, default=5)
     w.set_defaults(func=cmd_watch)
     args = p.parse_args(argv)
+    if args.cmd is None:  # `python -m core` on its own opens the control panel
+        args = p.parse_args(["panel"])
     try:
         args.func(args)
     except (FileNotFoundError, RuntimeError, ValueError) as exc:

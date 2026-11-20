@@ -28,3 +28,23 @@ class Task:
     parent_id: int | None  # set for steps of a bigger task
     done: bool
     created: datetime
+    archived: bool = False
+    priority: int = 2  # 1 high, 2 normal, 3 low
+    estimated_minutes: int = 5
+    category: str = "general"
+    departure_blocker: bool = False  # must be finished before leaving home
+    location_context: str = "anywhere"  # home_only, anywhere, on_the_go
+    is_anchor: bool = False  # a hard departure such as a bus or appointment
+
+
+@dataclass(frozen=True)
+class Routine:
+    id: int
+    title: str
+    category: str
+    estimated_minutes: int
+    departure_blocker: bool
+    location_context: str
+    trigger_time: str  # "HH:MM"
+    weekdays: str  # "" = every day, else comma list of 0-6 (Mon=0)
+    last_generated: str | None  # ISO date
