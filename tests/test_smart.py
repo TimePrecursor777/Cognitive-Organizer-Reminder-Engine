@@ -53,6 +53,35 @@ class SmartCaptureTests(unittest.TestCase):
         self.assertIn("minutes", r.needs[0]["question"])
         self.assertEqual(s.tasks(), [])
 
+    def test_maps_fills_in_the_trip_instead_of_asking(self):
+        from core import maps
+        s = store_with_meeting()
+        for k, v in ((maps.KEY, "K"), (maps.HOME, "1 Example St")):
+            s.set_setting(k, v)
+        orig = maps._post
+        maps._post = lambda body, key, timeout=10.0: {"routes": [{"duration": "900s"}]}
+        try:
+            r = smart.capture(s, SENTENCE, NOW, client=FakeClient(METAL))
+        finally:
+            maps._post = orig
+        self.assertEqual(r.needs, [])
+        self.assertEqual(s.place_minutes("workshop"), 15)
+
+    def test_maps_failure_falls_back_to_asking(self):
+        from core import maps
+        s = store_with_meeting()
+        for k, v in ((maps.KEY, "K"), (maps.HOME, "1 Example St")):
+            s.set_setting(k, v)
+
+        def boom(body, key, timeout=10.0):
+            raise maps.MapsError("offline")
+        orig, maps._post = maps._post, boom
+        try:
+            r = smart.capture(s, SENTENCE, NOW, client=FakeClient(METAL))
+        finally:
+            maps._post = orig
+        self.assertEqual(r.needs[0]["place"], "workshop")
+
     def test_answer_is_remembered_and_runway_counts_back(self):
         s = store_with_meeting()
         r = smart.capture(s, SENTENCE, NOW, {"workshop": 15}, client=FakeClient(METAL))

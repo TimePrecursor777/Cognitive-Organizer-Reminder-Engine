@@ -390,3 +390,44 @@ def test_delete_event(tmp_path, monkeypatch):
     assert [e.id for e in store.events()] == ["b"]
     with pytest.raises(ValueError):
         panel.delete_event_now(store, "")
+
+
+def test_maps_settings_and_lookup(tmp_path):
+    import pytest
+    from core import maps
+    store = make_store(tmp_path, [])
+    assert maps.trip_minutes(store, "gym") is None  # off until set up
+    panel.setup_action(store, "/api/maps", {"home": "1 Example St", "region": "Hamilton, New Zealand", "key": "AIza" + "x" * 35}, FakeTimetable())
+    st = panel.setup_state(store, FakeTimetable())["maps"]
+    assert st == {"has_key": True, "key_ok": True, "home": "1 Example St", "region": "Hamilton, New Zealand"} and "xxxx" not in str(st)
+    panel.setup_action(store, "/api/maps", {"home": "1 Example St", "region": "", "key": ""}, FakeTimetable())  # blank keeps key
+    assert store.get_setting("maps_api_key") == "AIza" + "x" * 35
+    with pytest.raises(ValueError):  # a password autofilled into the box must not be saved as the key
+        panel.setup_action(store, "/api/maps", {"home": "x", "key": "my Google password"}, FakeTimetable())
+    sent = {}
+
+    def fake_post(body, key):
+        sent.update(body=body, key=key)
+        return {"routes": [{"duration": "1290s"}]}
+
+    store.set_setting("maps_region_hint", "Hamilton, New Zealand")
+    assert maps.trip_minutes(store, "gym", post=fake_post) == 22
+    assert sent["body"]["destination"]["address"] == "gym, Hamilton, New Zealand" and sent["key"] == "AIza" + "x" * 35
+    assert sent["body"]["travelMode"] == "TRANSIT" and sent["body"]["departureTime"].endswith("Z")
+    assert maps.trip_minutes(store, "x", post=lambda b, k: {}) is None
+    calls = []
+    def transit_empty(b, k):
+        calls.append(b["travelMode"])
+        return {} if b["travelMode"] == "TRANSIT" else {"routes": [{"duration": "600s"}]}
+    assert maps.trip(store, "gym", post=transit_empty) == (10, "DRIVE") and calls == ["TRANSIT", "DRIVE"]
+    panel.setup_action(store, "/api/maps", {"clear_key": True}, FakeTimetable())
+    assert not maps.configured(store)
+    with pytest.raises(ValueError):
+        panel.setup_action(store, "/api/maps/test", {}, FakeTimetable())
+
+
+def test_typical_departure_is_next_weekday_8am():
+    from core import maps
+    sat = datetime(2026, 11, 21, 11, 0, tzinfo=TZ)
+    assert maps._typical_departure(sat) == "2026-11-22T19:00:00Z"  # Monday 8am NZ
+    assert maps._typical_departure(datetime(2026, 11, 24, 9, 0, tzinfo=TZ)) == "2026-11-24T19:00:00Z"  # Wed 8am NZ

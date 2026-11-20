@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from . import ai, tasks
+from . import ai, maps, tasks
 from .parser import parse_capture
 from .store import Store
 
@@ -154,6 +154,13 @@ def capture(store: Store, text: str, now: datetime, answers: dict | None = None,
         if place != LENGTH_KEY:
             store.set_place(place, int(minutes))
     trip = store.place_minutes(u.place) if u.place else None
+    if u.place and trip is None:
+        try:  # ask Google Maps when a key is set; otherwise (or if it fails) ask the person
+            trip = maps.trip_minutes(store, u.place)
+        except maps.MapsError:
+            trip = None
+        if trip is not None:
+            store.set_place(u.place, trip)
     if u.place and trip is None:
         return Result(needs=[{"place": u.place,
                               "question": f"How many minutes is it from home to {u.place}? (one way)"}],

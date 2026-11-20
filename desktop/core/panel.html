@@ -439,6 +439,19 @@
       </form>
     </section>
     <section class="card">
+      <h2>Google Maps trip lengths (optional)</h2>
+      <div class="note">With an API key, CORE looks up how long a bus trip takes instead of asking you. When it does, your home address and the place name are sent to Google; nothing else is. The key stays on this computer.</div>
+      <form id="mapsForm" class="srow">
+        <input id="mHome" placeholder="Home address" maxlength="200" style="flex:1 1 260px">
+        <input id="mRegion" placeholder="Area, e.g. Hamilton, New Zealand" maxlength="100">
+        <input id="mKey" type="text" name="core-maps-key" placeholder="API key" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" style="-webkit-text-security: disc; text-security: disc">
+        <button class="primary" type="submit">Save</button>
+        <button id="mTest" type="button">Test</button>
+        <button id="mClear" type="button" hidden>Remove key</button>
+      </form>
+      <div id="mMsg" class="note"></div>
+    </section>
+    <section class="card">
       <h2>Settings &amp; saved trips</h2>
       <div class="srow">
         <label>Walk buffer (minutes to leave the house) <input id="sWalk" type="number" min="0" max="60" style="width:64px"></label>
@@ -1032,6 +1045,11 @@ function renderSetup() {
   $("busHome").innerHTML = b.home ? `<div class="lrow"><span class="grow"><b>Home stop</b><div class="meta">${esc(b.home.name)} (${esc(b.home.id)})</div></span></div>` : `<div class="note">No home stop yet.</div>`;
   $("busList").innerHTML = b.destinations.map(x => `<div class="lrow"><span class="grow"><b>@${esc(x.name)}</b><div class="meta">get off at ${esc(x.stop)} · ${x.walk} min walk</div></span>${delBtn("dest", x.name)}</div>`).join("");
   $("pList").innerHTML = d.places.map(x => `<div class="lrow"><span class="grow"><b>${esc(x.name)}</b><div class="meta">${x.minutes} min trip</div></span>${delBtn("place", x.name)}</div>`).join("");
+  const m = d.maps;
+  if (document.activeElement !== $("mHome")) $("mHome").value = m.home;
+  if (document.activeElement !== $("mRegion")) $("mRegion").value = m.region;
+  $("mKey").placeholder = m.has_key ? (m.key_ok ? "API key saved (type to replace)" : "Saved key looks wrong: remove it and paste again") : "API key";
+  $("mMsg").textContent = m.has_key && !m.key_ok ? "The saved key doesn't look like a Google API key (it should start with AIza and be 39 characters). Press Remove key, then paste it again." : $("mMsg").textContent; $("mClear").hidden = !m.has_key;
   for (const [id, v] of [["sWalk", d.settings.walk], ["sCush", d.settings.cushion]]) if (document.activeElement !== $(id)) $(id).value = v;
 }
 async function setupPost(path, body, ok) {
@@ -1041,6 +1059,16 @@ async function setupPost(path, body, ok) {
 $("rForm").onsubmit = ev => { ev.preventDefault();
   setupPost("/api/routine/add", {title: $("rTitle").value, time: $("rTime").value, minutes: $("rMin").value, blocker: $("rBlock").checked,
     weekdays: [...document.querySelectorAll("#rDays input:checked")].map(c => Number(c.value))}, () => { $("rTitle").value = ""; }); };
+$("mapsForm").onsubmit = ev => { ev.preventDefault();
+  setupPost("/api/maps", {home: $("mHome").value, region: $("mRegion").value, key: $("mKey").value}, () => { $("mKey").value = ""; }); };
+$("mClear").onclick = () => setupPost("/api/maps", {home: $("mHome").value, region: $("mRegion").value, clear_key: true});
+$("mTest").onclick = async () => {
+  $("mMsg").textContent = "Testing…";
+  try { const d = await post("/api/maps/test", {name: $("pName").value}); const to = $("pName").value || "the Transport Centre";
+    $("mMsg").textContent = !d.minutes ? `Google found no route by bus or car from "${d.from}" to "${d.to}". Make both full addresses, like "12 Example St, Hamilton 3216, New Zealand", and test again.`
+      : `Works: about ${d.minutes} min ${d.mode === "TRANSIT" ? "by bus" : "by car (no bus route found)"} from home to ${to}.`; }
+  catch (e) { $("mMsg").textContent = e.message; }
+};
 $("pForm").onsubmit = ev => { ev.preventDefault();
   setupPost("/api/place/set", {name: $("pName").value, minutes: $("pMin").value}, () => { $("pName").value = ""; }); };
 for (const [id, key] of [["sWalk", "default_walk_buffer_minutes"], ["sCush", "bus_stop_cushion_minutes"]])
