@@ -41,7 +41,7 @@
   dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text);
            padding: 16px 18px; width: min(520px, 92vw); }
   dialog::backdrop { background: rgba(0,0,0,.45); }
-  .tasksearch { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px; width: 150px;
+  .tasksearch { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; width: 100%; margin-top: 8px;
                 border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   #tasks { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
   #events { max-height: 60vh; overflow-y: auto; }
@@ -227,7 +227,7 @@
   </section>
 
   <section class="card" id="tasksCard">
-    <div class="cardhead"><h2>Tasks</h2><input id="taskSearch" class="tasksearch" type="search" placeholder="Search tasks" aria-label="Search tasks"><button id="selToggle" class="small" type="button">Select</button></div>
+    <div class="cardhead"><h2>Tasks</h2><button id="selToggle" class="small" type="button">Select</button></div>
     <div id="bulkbar">
       <span id="selCount" class="muted">0 selected</span>
       <button class="small" data-bulk="done" type="button">Mark done</button>
@@ -315,6 +315,7 @@
       <button class="primary" type="submit">Add</button>
     </form>
     <div class="note">Steps are spread out before the due date, and need a due date at least 3 days away.</div>
+    <input id="taskSearch" class="tasksearch" type="search" placeholder="Search tasks" aria-label="Search tasks">
     <div id="tasks"></div>
   </section>
 
