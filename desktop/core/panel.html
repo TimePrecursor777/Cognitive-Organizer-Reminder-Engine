@@ -382,15 +382,14 @@ function paintRing() {
       c.style.opacity = on ? 1 : 0;
     });
   }
-  // The inner circle: for the last 3 minutes, a full circle that takes one minute to shrink away
-  // counterclockwise, then comes back full for the next minute (three times).
-  const pct = !animating && ringStart && left <= 3 && left > 0 ? (left - Math.ceil(left) + 1) * 100 : 0;
+  // The inner circle, over the last 3 minutes: nothing in the first, in the second it draws itself clockwise
+  // into a full circle, in the third that same circle shrinks away counterclockwise.
+  let pct = 0;
+  if (!animating && ringStart && left > 0 && left <= 2) pct = (left > 1 ? 2 - left : left) * 100;
   for (const id of RING_IDS) {
     const inner = $(id).querySelector("circle.inner");
     inner.style.stroke = `var(${colour})`;
-    const wrapped = pct > parseFloat(inner.dataset.pct || "0");  // a new minute began: refill at once
-    inner.dataset.pct = pct;
-    inner.style.transition = wrapped ? "none" : "stroke-dasharray 1s linear, opacity .3s";
+    inner.style.transition = "stroke-dasharray 1s linear, opacity .3s";
     inner.style.strokeDasharray = `${pct.toFixed(2)} 100`;
     inner.style.opacity = pct > 0 ? 1 : 0;
   }
