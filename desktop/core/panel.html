@@ -156,7 +156,8 @@
   #taskTime { width: 118px; }
   .hiddenpicker { position: absolute; left: 0; bottom: 0; width: 0; height: 0; opacity: 0;
                   border: 0; padding: 0; pointer-events: none; }
-  #bulkbar { display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0 4px; }
+  .listtools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  #bulkbar { display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0; }
   #bulkbar.on { display: flex; }
   .grouphead.done, .grouphead.archived { color: var(--muted); }
   .row.done .title { text-decoration: line-through; color: var(--muted); }
@@ -230,14 +231,7 @@
   </section>
 
   <section class="card" id="tasksCard">
-    <div class="cardhead"><h2>Tasks</h2><button id="selToggle" class="small" type="button">Select</button></div>
-    <div id="bulkbar">
-      <span id="selCount" class="muted">0 selected</span>
-      <button class="small" data-bulk="done" type="button">Mark done</button>
-      <button class="small" data-bulk="archive" type="button">Archive</button>
-      <button class="small" data-bulk="restore" type="button">Restore</button>
-      <button class="small danger" data-bulk="delete" id="bulkDelete" type="button">Delete</button>
-    </div>
+    <div class="cardhead"><h2>Tasks</h2></div>
     <form id="capture" class="addform">
       <div class="promptrow">
         <input id="captureText" type="text" autocomplete="off" placeholder="Just type it: I have to deliver metal before my 4pm appointment  (or tags: Feed cats ~3m !leave)">
@@ -319,6 +313,15 @@
     </form>
     <div class="note">Steps are spread out before the due date, and need a due date at least 3 days away.</div>
     <input id="taskSearch" class="tasksearch" type="search" placeholder="Search tasks" aria-label="Search tasks">
+    <div class="listtools"><button id="selToggle" class="small" type="button">Select</button>
+    <div id="bulkbar">
+      <span id="selCount" class="muted">0 selected</span>
+      <button class="small" data-bulk="done" type="button">Mark done</button>
+      <button class="small" data-bulk="archive" type="button">Archive</button>
+      <button class="small" data-bulk="restore" type="button">Restore</button>
+      <button class="small danger" data-bulk="delete" id="bulkDelete" type="button">Delete</button>
+    </div>
+    </div>
     <div id="tasks"></div>
   </section>
 
