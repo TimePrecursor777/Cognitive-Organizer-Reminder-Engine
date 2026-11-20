@@ -7,12 +7,12 @@
 <style>
   :root {
     --bg: #f4f5f7; --card: #ffffff; --text: #1b1f27; --muted: #667085; --line: #e3e6eb;
-    --accent: #3b6cf6; --ok: #1f9d55; --warn: #d98a00; --bad: #d92d3a; --off: #d5d9e0;
+    --accent: #3b6cf6; --orange: #f57c00; --ok: #1f9d55; --warn: #d98a00; --bad: #d92d3a; --off: #d5d9e0;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #12151b; --card: #1b2029; --text: #e8ebf0; --muted: #9aa4b2; --line: #2a303b;
-      --accent: #6b8cff; --ok: #3ecf7d; --warn: #f0a92e; --bad: #ff6470; --off: #2c3340;
+      --accent: #6b8cff; --orange: #ff9a3d; --ok: #3ecf7d; --warn: #f0a92e; --bad: #ff6470; --off: #2c3340;
     }
   }
   * { box-sizing: border-box; }
@@ -342,23 +342,56 @@ function human(min) {
   return `${d} day${d === 1 ? "" : "s"}`;
 }
 
-function drawRing(leds, fraction, minutesLeft) {
-  const target = ["ring", "ringS"];
-  const lit = Math.round(fraction * leds);
-  const colour = minutesLeft == null ? "--off" : minutesLeft < 10 ? "--bad" : minutesLeft < 30 ? "--warn" : "--ok";
-  let out = "";
-  for (let i = 0; i < leds; i++) {
-    const a = (i / leds) * 2 * Math.PI - Math.PI / 2;
-    const x = 100 + 80 * Math.cos(a), y = 100 + 80 * Math.sin(a);
-    out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="var(${i < lit ? colour : "--off"})"/>`;
+// The ring: 60 dots, one per minute of the hour. The green dots left are the minutes left (more than an
+// hour away = a full ring). The dot for the minute in progress fades out gradually, and when the page loads
+// the dots drop away one by one, counterclockwise, down to what is left.
+const DOTS = 60, RING_IDS = ["ring", "ringS"];
+const dotEls = {};
+function buildRings() {
+  for (const id of RING_IDS) {
+    let out = "";
+    for (let i = 0; i < DOTS; i++) {
+      const a = (i / DOTS) * 2 * Math.PI - Math.PI / 2;
+      const x = (100 + 84 * Math.cos(a)).toFixed(1), y = (100 + 84 * Math.sin(a)).toFixed(1);
+      out += `<circle cx="${x}" cy="${y}" r="3.7" fill="var(--off)"/><circle class="lit" cx="${x}" cy="${y}" r="3.7" opacity="0"/>`;
+    }
+    $(id).innerHTML = out;
+    dotEls[id] = [...$(id).querySelectorAll("circle.lit")];
   }
-  target.forEach(id => { $(id).innerHTML = out; });
 }
+let ringStart = null;           // when the next event starts
+let loadAnim = performance.now();  // set once per page load; the drop-away animation runs from here
+const DROP_MS = 45;             // time per dot in the load animation, so a longer fall takes longer
+function paintRing() {
+  const left = ringStart ? Math.max(0, (ringStart - Date.now()) / 60000) : 0;
+  const target = Math.min(DOTS, left);
+  let shown = target, animating = false;
+  if (loadAnim !== null) {
+    const elapsed = performance.now() - loadAnim;
+    const fall = DOTS - elapsed / DROP_MS;           // starts full, loses one dot every DROP_MS
+    if (fall > target) { shown = fall; animating = true; } else loadAnim = null;
+  }
+  const colour = !ringStart ? "--off" : left <= 15 ? "--orange" : "--ok";
+  for (const id of RING_IDS) {
+    dotEls[id].forEach((c, i) => {
+      c.style.fill = `var(${colour})`;
+      c.style.transition = animating ? "opacity .08s linear" : "opacity 1s linear, fill .5s";
+      c.style.opacity = Math.max(0, Math.min(1, shown - i));
+    });
+  }
+  if (animating) requestAnimationFrame(paintRing);
+}
+function drawRing(startIso) {
+  ringStart = startIso ? new Date(startIso) : null;
+  paintRing();
+}
+buildRings();
+setInterval(() => { if (loadAnim === null) paintRing(); }, 1000);
 
 function render(s) {
   setTimeout(() => window.measureTop && window.measureTop(), 0);
   const n = s.next;
-  drawRing(s.leds, n ? n.fraction : 0, n ? n.minutes_left : null);
+  drawRing(n ? n.start : null);
   renderTasks(s.tasks || {});
   renderRunway(s.runway);
   $("nextTitle").textContent = n ? n.title : "Nothing coming up";
