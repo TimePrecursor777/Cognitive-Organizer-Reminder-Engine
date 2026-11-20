@@ -35,6 +35,7 @@ class Task:
     departure_blocker: bool = False  # must be finished before leaving home
     location_context: str = "anywhere"  # home_only, anywhere, on_the_go
     is_anchor: bool = False  # a hard departure such as a bus or appointment
+    archived_at: datetime | None = None
 
 
 @dataclass(frozen=True)
