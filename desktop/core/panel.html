@@ -102,6 +102,14 @@
     </div>
   </section>
 
+  <section class="card" id="runwayCard">
+    <h2>Focus</h2>
+    <div id="runwayMode" class="muted"></div>
+    <div id="runwayTop" class="big">…</div>
+    <div id="runwayWarn" style="color:#ff3b30;font-weight:600"></div>
+    <div id="runwayInfo" class="muted" style="font-size:13px;margin-top:6px"></div>
+  </section>
+
   <section class="card">
     <h2>Reminders needing you</h2>
     <div id="active"></div>
@@ -182,6 +190,7 @@ function render(s) {
   const n = s.next;
   drawRing(s.leds, n ? n.fraction : 0, n ? n.minutes_left : null);
   renderTasks(s.tasks || {});
+  renderRunway(s.runway);
   $("nextTitle").textContent = n ? n.title : "Nothing coming up";
   $("nextWhen").textContent = n ? fmt(n.start) : "Press Sync now if you expected events.";
   $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` : "";
@@ -220,6 +229,19 @@ function taskRow(t, kind) {
     <div class="grow ${t.parent_title ? "step" : ""}"><div class="title">${esc(t.title)}</div>
       <div class="muted" style="font-size:13px">${sub}</div></div>
     ${selectMode ? "" : `<button class="x" data-del="${t.id}" title="Delete" aria-label="Delete">×</button>`}</div>`;
+}
+
+function renderRunway(r) {
+  if (!r) return;
+  const card = $("runwayCard");
+  card.style.borderColor = r.warning ? "#ff3b30" : r.mode === "departure" ? "#ffb300" : "";
+  $("runwayMode").textContent = r.label + (r.anchor ? ` · ${r.anchor} at ${fmt(r.anchor_at)}` : "");
+  $("runwayTop").textContent = r.top ? `${r.top.title} [${r.top.minutes}m]`
+    : (r.mode === "departure" ? "All set, time to go" : "Nothing to do right now");
+  $("runwayWarn").textContent = r.warning || "";
+  $("runwayInfo").textContent = r.door
+    ? `Out the door by ${fmt(r.door)} · ${r.prep_minutes}m of prep before leaving`
+    : "Add a departure with @bus 14:30 to see your runway.";
 }
 
 function renderTasks(groups) {

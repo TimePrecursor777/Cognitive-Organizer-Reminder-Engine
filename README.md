@@ -122,3 +122,14 @@ One typed line becomes a task, from the terminal (`python -m core capture ...`) 
 | `!high`, `!low` | priority |
 
 Example: `Feed cats ~3m !leave #chore`.
+
+## Departure Runway
+
+Add a departure (an "anchor") like `@bus 14:30`, or put `@bus` / `!anchor` in a calendar event's title. Mark chores you must finish before leaving with `!leave`. CORE then works backward:
+
+- **Door time** = departure minus your walk buffer (8 minutes unless changed).
+- **Cutoff** = door time minus the minutes of unfinished `!leave` chores.
+- Before the cutoff, the **Focus** card shows `RUNWAY: 24m left` and only tasks that fit in the time left.
+- From the cutoff on, it switches to `DEPARTURE MODE` and shows only the `!leave` chores, shortest first. If they can't all fit before the door, it turns red: `⚠ 8m of prep left | Door in 5m`.
+
+See it in the panel's Focus card, or run `python -m core now`.

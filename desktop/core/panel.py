@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import rules, schedule, tasks
+from . import runway as runway_mod
 from .config import db_path
 from .store import Store
 
@@ -82,11 +83,28 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
             for i in issues
         ],
         "tasks": tasks_state(store, now),
+        "runway": runway_state(store, events, now),
         "active": [
             {"key": rules.reminder_key(r), "message": r.message, "kind": r.kind,
              "at": _iso(r.at), "event": r.event.title}
             for r in active_reminders(store, now)
         ],
+    }
+
+
+def runway_state(store: Store, events, now: datetime) -> dict:
+    r = runway_mod.compute(store.tasks(), events, now, store.walk_buffer_minutes())
+    top = r.top
+    return {
+        "mode": r.mode, "label": r.label, "warning": r.warning,
+        "anchor": r.anchor.title if r.anchor else None,
+        "anchor_at": _iso(r.anchor.at) if r.anchor else None,
+        "door": _iso(r.door) if r.door else None,
+        "cutoff": _iso(r.cutoff) if r.cutoff else None,
+        "prep_minutes": r.prep_minutes,
+        "to_door_minutes": r.to_door_minutes,
+        "top": {"title": top.title, "minutes": top.estimated_minutes} if top else None,
+        "queue": [{"title": t.title, "minutes": t.estimated_minutes} for t in r.queue[:5]],
     }
 
 

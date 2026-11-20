@@ -185,3 +185,13 @@ def test_http_quick_capture(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_state_has_runway(tmp_path):
+    store = Store(tmp_path / "r.db")
+    now = datetime.now().astimezone()
+    store.add_task("Bus", now + timedelta(hours=2), now, is_anchor=True, estimated_minutes=0)
+    store.add_task("Feed cats", None, now, estimated_minutes=3, departure_blocker=True)
+    r = panel.build_state(store, now)["runway"]
+    assert r["mode"] == "normal" and r["prep_minutes"] == 3 and r["anchor"] == "Bus"
+    assert r["label"].startswith("RUNWAY:") and r["top"]["title"] == "Feed cats"
