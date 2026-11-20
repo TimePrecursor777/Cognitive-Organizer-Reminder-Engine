@@ -344,3 +344,37 @@ def test_old_read_only_token_triggers_new_sign_in(tmp_path, monkeypatch):
     assert not gcal._token_has_scopes()
     tok.write_text(json.dumps({"scopes": gcal.SCOPES}))
     assert gcal._token_has_scopes()
+
+
+class FakeTimetable:
+    def __init__(self):
+        import sqlite3
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.execute("CREATE TABLE stops (stop_id TEXT, name TEXT, code TEXT)")
+        self.conn.executemany("INSERT INTO stops VALUES (?,?,?)", [("14001147", "120 Killarney Rd", "x"), ("14002124", "Opp 187 Ward St", "y")])
+
+
+def test_setup_tab_routines_settings_places_and_bus(tmp_path):
+    import pytest
+    store = make_store(tmp_path, [])
+    tt = FakeTimetable()
+    act = lambda path, body: panel.setup_action(store, path, body, tt)  # noqa: E731
+    act("/api/routine/add", {"title": "Feed cats", "time": "07:30", "minutes": 3, "blocker": True, "weekdays": [0, 1]})
+    act("/api/setting", {"key": "default_walk_buffer_minutes", "value": 12})
+    act("/api/place/set", {"name": "Gym", "minutes": 15})
+    act("/api/bus/home", {"stop_id": "14001147"})
+    act("/api/bus/dest", {"name": "Work", "stop_id": "14002124", "walk": 9})
+    s = panel.setup_state(store, tt)
+    assert s["routines"][0]["title"] == "Feed cats" and s["routines"][0]["weekdays"] == "0,1" and s["routines"][0]["blocker"]
+    assert s["settings"]["walk"] == 12
+    assert s["places"] == [{"name": "gym", "minutes": 15}]
+    assert s["bus"]["home"]["name"] == "120 Killarney Rd"
+    assert s["bus"]["destinations"] == [{"name": "work", "stop_id": "14002124", "stop": "Opp 187 Ward St", "walk": 9}]
+    for path, body in (("/api/routine/add", {"title": "", "minutes": 5}), ("/api/routine/add", {"title": "x", "time": "7pm", "minutes": 5}),
+                       ("/api/setting", {"key": "ai_model", "value": 1}), ("/api/setting", {"key": "default_walk_buffer_minutes", "value": 999}),
+                       ("/api/bus/home", {"stop_id": "nope"}), ("/api/bus/dest", {"stop_id": "14002124", "walk": 5})):
+        with pytest.raises(ValueError):
+            act(path, body)
+    act("/api/routine/delete", {"id": s["routines"][0]["id"]}); act("/api/place/delete", {"name": "gym"}); act("/api/bus/dest/delete", {"name": "work"})
+    s = panel.setup_state(store, tt)
+    assert not s["routines"] and not s["places"] and not s["bus"]["destinations"]

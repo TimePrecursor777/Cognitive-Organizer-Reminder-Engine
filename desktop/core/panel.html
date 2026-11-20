@@ -42,6 +42,14 @@
            padding: 16px 18px; width: min(520px, 92vw); }
   #editForm input:not([type=checkbox]), #editForm textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
   #editForm textarea { resize: vertical; } #editForm label { font-size: 13px; color: var(--muted); }
+  #setupView { padding-top: 12px; }
+  .setupgrid { display: grid; gap: 16px; max-width: 760px; margin: 0 auto; padding: 0 0 40px; }
+  .srow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .srow input:not([type=checkbox]), .srow select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
+  .srow label { font-size: 13px; color: var(--muted); }
+  .days { display: inline-flex; gap: 4px; } .days label { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+  .lrow { display: flex; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .lrow .grow { flex: 1; overflow-wrap: anywhere; } .lrow .meta { color: var(--muted); font-size: 13px; }
   dialog::backdrop { background: rgba(0,0,0,.45); }
   .tasksearch { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; width: 100%; margin-top: 8px;
                 border: 1px solid var(--line); background: var(--bg); color: var(--text); }
@@ -238,6 +246,7 @@
   <nav id="tabs" aria-label="Sections">
     <button class="tab on" data-tab="home" type="button">Home</button>
     <button class="tab" data-tab="cal" type="button">Calendar</button>
+    <button class="tab" data-tab="setup" type="button">Routines &amp; bus</button>
   </nav>
   <span class="spacer"></span>
   <span id="msg"></span>
@@ -396,6 +405,53 @@
   </div>
   <div id="calBody"></div>
   <div class="note" style="margin-top:8px"><span class="key allday"></span> all-day event &nbsp; <span class="key ev"></span> timed event &nbsp; <span class="key tk"></span> task due</div>
+</section>
+
+<section id="setupView" hidden>
+  <div class="setupgrid">
+    <section class="card">
+      <h2>Daily routines</h2>
+      <div class="note">Chores CORE adds to your tasks every day at the time you pick.</div>
+      <div id="rList"></div>
+      <form id="rForm" class="srow">
+        <input id="rTitle" placeholder="e.g. Feed the cats" maxlength="120" required>
+        <input id="rTime" type="time" value="07:30" required>
+        <label>mins <input id="rMin" type="number" min="1" max="600" value="5" style="width:64px"></label>
+        <label><input id="rBlock" type="checkbox"> before leaving</label>
+        <span id="rDays" class="days"></span>
+        <button class="primary" type="submit">Add routine</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Bus</h2>
+      <div id="busNote" class="note"></div>
+      <div id="busHome"></div>
+      <div id="busList"></div>
+      <div class="note" style="margin-top:10px">Search for a stop by street name or stop number, then pick it.</div>
+      <form id="busForm" class="srow">
+        <input id="bStop" placeholder="Search stops, e.g. Killarney" autocomplete="off">
+        <select id="bResults" aria-label="Stop results"><option value="">Search first…</option></select>
+        <select id="bKind" aria-label="What this stop is">
+          <option value="home">My home stop</option><option value="dest">A place I go (get-off stop)</option></select>
+        <input id="bName" placeholder="Place name, e.g. work" maxlength="40" hidden>
+        <label id="bWalkWrap" hidden>walk mins <input id="bWalk" type="number" min="0" max="120" value="10" style="width:64px"></label>
+        <button class="primary" type="submit">Save</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Settings &amp; saved trips</h2>
+      <div class="srow">
+        <label>Walk buffer (minutes to leave the house) <input id="sWalk" type="number" min="0" max="60" style="width:64px"></label>
+        <label>Be at the bus stop early by <input id="sCush" type="number" min="0" max="30" style="width:64px"> min</label>
+      </div>
+      <div id="pList"></div>
+      <form id="pForm" class="srow">
+        <input id="pName" placeholder="Place, e.g. gym" maxlength="60" required>
+        <label>trip mins <input id="pMin" type="number" min="0" max="600" value="15" style="width:72px"></label>
+        <button class="primary" type="submit">Save place</button>
+      </form>
+    </section>
+  </div>
 </section>
 
 <dialog id="evDlg">
@@ -950,12 +1006,63 @@ $("calBody").onclick = ev => {
   if (cell) { calAnchor = new Date(Number(cell.dataset.day)); calMode = "week"; loadCal(); }  // click a day to see its week
 };
 
+// ---- Routines & bus tab
+let setupData = null;
+const DAYN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+$("rDays").innerHTML = DAYN.map((n, i) => `<label><input type="checkbox" value="${i}">${n}</label>`).join("");
+const delBtn = (kind, key) => `<button class="small" data-del="${kind}" data-key="${esc(String(key))}" type="button">Remove</button>`;
+async function loadSetup() {
+  try { setupData = await (await fetch("/api/setup")).json(); renderSetup(); }
+  catch (e) { say("Can't reach CORE. Is it still running?", true); }
+}
+function renderSetup() {
+  const d = setupData; if (!d) return;
+  $("rList").innerHTML = d.routines.length ? d.routines.map(r => {
+    const days = r.weekdays ? r.weekdays.split(",").map(n => DAYN[n]).join(" ") : "every day";
+    return `<div class="lrow"><span class="grow"><b>${esc(r.title)}</b><div class="meta">${esc(r.time)} · ${r.minutes} min · ${days}${r.blocker ? " · before leaving" : ""}</div></span>${delBtn("routine", r.id)}</div>`;
+  }).join("") : `<div class="note" style="margin-top:8px">No routines yet.</div>`;
+  const b = d.bus;
+  $("busNote").textContent = b.loaded ? "Scheduled BUSIT times (no live tracking)." : "The bus timetable isn't loaded yet. Run `python -m core bus update` once, then come back.";
+  $("busHome").innerHTML = b.home ? `<div class="lrow"><span class="grow"><b>Home stop</b><div class="meta">${esc(b.home.name)} (${esc(b.home.id)})</div></span></div>` : `<div class="note">No home stop yet.</div>`;
+  $("busList").innerHTML = b.destinations.map(x => `<div class="lrow"><span class="grow"><b>@${esc(x.name)}</b><div class="meta">get off at ${esc(x.stop)} · ${x.walk} min walk</div></span>${delBtn("dest", x.name)}</div>`).join("");
+  $("pList").innerHTML = d.places.map(x => `<div class="lrow"><span class="grow"><b>${esc(x.name)}</b><div class="meta">${x.minutes} min trip</div></span>${delBtn("place", x.name)}</div>`).join("");
+  for (const [id, v] of [["sWalk", d.settings.walk], ["sCush", d.settings.cushion]]) if (document.activeElement !== $(id)) $(id).value = v;
+}
+async function setupPost(path, body, ok) {
+  try { await post(path, body); if (ok) ok(); await loadSetup(); say("Saved."); }
+  catch (e) { say(e.message, true); }
+}
+$("rForm").onsubmit = ev => { ev.preventDefault();
+  setupPost("/api/routine/add", {title: $("rTitle").value, time: $("rTime").value, minutes: $("rMin").value, blocker: $("rBlock").checked,
+    weekdays: [...document.querySelectorAll("#rDays input:checked")].map(c => Number(c.value))}, () => { $("rTitle").value = ""; }); };
+$("pForm").onsubmit = ev => { ev.preventDefault();
+  setupPost("/api/place/set", {name: $("pName").value, minutes: $("pMin").value}, () => { $("pName").value = ""; }); };
+for (const [id, key] of [["sWalk", "default_walk_buffer_minutes"], ["sCush", "bus_stop_cushion_minutes"]])
+  $(id).onchange = () => setupPost("/api/setting", {key, value: $(id).value});
+$("bKind").onchange = () => { const dest = $("bKind").value === "dest"; $("bName").hidden = $("bWalkWrap").hidden = !dest; };
+let stopTimer = null;
+$("bStop").oninput = () => { clearTimeout(stopTimer); stopTimer = setTimeout(async () => {
+  const q = $("bStop").value.trim(); if (q.length < 2) return;
+  const r = await (await fetch(`/api/stops?q=${encodeURIComponent(q)}`)).json();
+  $("bResults").innerHTML = r.stops.length ? r.stops.map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.id)})</option>`).join("") : `<option value="">No stops found</option>`;
+}, 250); };
+$("busForm").onsubmit = ev => { ev.preventDefault();
+  const dest = $("bKind").value === "dest", stop_id = $("bResults").value;
+  setupPost(dest ? "/api/bus/dest" : "/api/bus/home", {stop_id, name: $("bName").value, walk: $("bWalk").value}); };
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("[data-del]"); if (!b) return;
+  const kind = b.dataset.del, key = b.dataset.key;
+  setupPost(kind === "routine" ? "/api/routine/delete" : kind === "dest" ? "/api/bus/dest/delete" : "/api/place/delete",
+    kind === "routine" ? {id: Number(key)} : {name: key});
+});
+
 function showTab(name) {
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
-  $("homeView").hidden = name !== "home"; $("calView").hidden = name !== "cal";
+  $("homeView").hidden = name !== "home"; $("calView").hidden = name !== "cal"; $("setupView").hidden = name !== "setup";
   try { localStorage.setItem("core-tab", name); } catch (e) {}
   if (name === "cal") loadCal();
-  window.forceSlimBar && window.forceSlimBar(name === "cal");
+  if (name === "setup") loadSetup();
+  window.forceSlimBar && window.forceSlimBar(name !== "home");
   window.scrollTo(0, 0);
 }
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -1008,7 +1115,7 @@ setInterval(() => { if (!$("calView").hidden) loadCal(); }, 60000);
   window.measureTop();
 })();
 
-(() => { let t = null; try { t = localStorage.getItem("core-tab"); } catch (e) {} if (t === "cal") showTab("cal"); })();
+(() => { let t = null; try { t = localStorage.getItem("core-tab"); } catch (e) {} if (t === "cal" || t === "setup") showTab(t); })();
 load();
 setInterval(load, 5000);
 </script>
