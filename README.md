@@ -27,6 +27,7 @@ python -m core upcoming   # lists reminders it will give you
 python -m core next       # next event + ring countdown preview
 python -m core check      # finds overlapping events and ones too close together
 python -m core panel      # opens the control panel in your browser
+python -m core task list  # your tasks (also: task add, task done, task delete)
 python -m core watch      # keeps running and prints reminders when due
 ```
 
@@ -39,6 +40,23 @@ Defined at the top of `desktop/core/rules.py`, so you can change the numbers the
 - **Timed events:** 60 min, 15 min and right at the start.
 - **Deadlines** (title contains due / assignment / exam / test / quiz / submit / deadline): 9 AM daily for the 7 days before, plus 2 h before if it has a time.
 - **Other all-day events:** 8 PM the evening before.
+
+## Tasks
+
+Tasks are things to do that aren't on your calendar: chores, assignments, study. Add them in the panel's **Tasks** card, or from the terminal:
+
+```powershell
+python -m core task add "Buy bin bags"
+python -m core task add "Chemistry essay" --due 2026-12-04 --split
+python -m core task list
+python -m core task done 3
+python -m core task delete 3
+```
+
+- A date with no time means **5 PM**. Use `--due "2026-12-04 14:30"` for a specific time.
+- **Split into steps** spreads steps over the time before the deadline. Essays, reports and assignments get read-the-brief, research, draft and edit steps; exams and tests get topic list, study, practice and review steps; anything else gets start, halfway and finish. It needs a due date at least 3 days away. This is where a local AI model can help later.
+- The panel groups tasks into **Overdue, Today, Upcoming and Someday**, so you can see what to do first.
+- Reminders: a task gets "N days left" at 9 AM for the 3 days before, "Due today" at 9 AM, and a nudge 1 hour before. A step gets one reminder at 9 AM on its day. `python -m core watch` prints these.
 
 ## Control panel
 

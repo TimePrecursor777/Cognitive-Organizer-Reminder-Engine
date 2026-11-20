@@ -18,3 +18,13 @@ class Reminder:
     at: datetime  # when to remind (timezone-aware)
     kind: str  # e.g. "heads-up", "soon", "now", "daily-countdown"
     message: str
+
+
+@dataclass(frozen=True)
+class Task:
+    id: int
+    title: str
+    due: datetime | None  # timezone-aware, or None for "whenever"
+    parent_id: int | None  # set for steps of a bigger task
+    done: bool
+    created: datetime
