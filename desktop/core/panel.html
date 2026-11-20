@@ -461,12 +461,26 @@ function paintRing() {
 // The inner circle, over the last 3 minutes: in the first a full circle shrinks away, in the second it draws
 // itself again, and in the third that same circle shrinks away again. All counterclockwise.
 // It is drawn from the exact time on every animation frame (no CSS easing), so it never lags or jumps.
-let innerRaf = 0;
+let innerRaf = 0, intro = null, introDone = false;  // intro: the sweep to its place when the page opens mid-countdown
 function paintInner() {
   innerRaf = 0;
   const left = ringStart ? (ringStart - Date.now()) / 60000 : Infinity;
   let pct = 0;
   if (loadAnim === null && left > 0 && left <= 3) pct = (left > 2 ? left - 2 : left > 1 ? 2 - left : left) * 100;
+  // If the page opens part way through the last 3 minutes, sweep the circle to where it should be (counterclockwise,
+  // like the dots do) instead of snapping it there: from full down to a shrinking arc, or from nothing up to a drawing arc.
+  if (!introDone && pct > 0) {
+    const drawing = left > 1 && left <= 2, from = drawing ? 0 : 100;
+    if (!intro) {
+      if (Math.abs(pct - from) < 3) introDone = true;           // it began naturally, nothing to catch up on
+      else intro = {t0: performance.now(), from, ms: Math.max(300, 900 * Math.abs(pct - from) / 100)};
+    }
+    if (intro) {
+      const t = Math.min(1, (performance.now() - intro.t0) / intro.ms), e = 1 - Math.pow(1 - t, 3);  // ease out
+      pct = intro.from + (pct - intro.from) * e;
+      if (t >= 1) introDone = true;
+    }
+  }
   const colour = left <= 5 ? "--bad" : left <= 15 ? "--orange" : "--ok";
   for (const id of RING_IDS) {
     const inner = $(id).querySelector("circle.inner");
