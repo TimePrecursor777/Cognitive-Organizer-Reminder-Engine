@@ -92,6 +92,8 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
                        key=lambda e: e.start)
         next_info = {
             "end": _iso(nxt.end),
+            "location": nxt.location,
+            "description": nxt.description[:140],
             "minutes_long": int((nxt.end - nxt.start).total_seconds() // 60),
             "after": {"title": later[0].title, "start": _iso(later[0].start)} if later else None,
             "source": "task" if nxt.calendar == "task" else "calendar",
@@ -102,7 +104,8 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
         }
 
     def ev(e):
-        return {"title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day}
+        return {"title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day,
+                "location": e.location, "description": e.description[:140]}
 
     return {
         "now": _iso(now),
@@ -164,7 +167,8 @@ def tasks_state(store: Store, now: datetime) -> dict:
 def calendar_state(store: Store, start: datetime, end: datetime) -> dict:
     """Events and dated tasks that fall between `start` and `end`, for the Calendar tab."""
     def ev(e):
-        return {"title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day}
+        return {"title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day,
+                "location": e.location, "description": e.description, "link": e.link}
 
     return {
         "events": [ev(e) for e in store.events() if e.start < end and e.end > start],

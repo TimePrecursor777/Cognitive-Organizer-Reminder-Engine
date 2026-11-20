@@ -281,3 +281,25 @@ def test_happening_now_is_only_what_has_started(tmp_path):
     assert panel.happening_now(quiet, quiet.events(), NOW) is None
     store.add_task("Tea", NOW - timedelta(minutes=2), NOW, estimated_minutes=10)
     assert panel.happening_now(quiet, quiet.events(), NOW) is None
+
+
+def test_event_location_and_description_round_trip(tmp_path):
+    e = Event("loc", "Catchup", NOW + timedelta(minutes=30), NOW + timedelta(minutes=90), False, "primary",
+              "Wintec, Hamilton", "Bring the notes", "https://www.google.com/calendar/event?eid=x")
+    store = make_store(tmp_path, [e])
+    again = Store(tmp_path / "t.db").events()[0]
+    assert (again.location, again.description, again.link) == ("Wintec, Hamilton", "Bring the notes", e.link)
+    s = panel.build_state(store, NOW)
+    assert s["next"]["location"] == "Wintec, Hamilton" and s["events"][0]["description"] == "Bring the notes"
+    c = panel.calendar_state(store, NOW - timedelta(days=1), NOW + timedelta(days=1))
+    assert c["events"][0]["link"] == e.link
+
+
+def test_old_event_tables_gain_the_new_columns(tmp_path):
+    import sqlite3
+    db = tmp_path / "old.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE events (id TEXT PRIMARY KEY, title TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, all_day INTEGER NOT NULL, calendar TEXT NOT NULL)")
+    c.execute("INSERT INTO events VALUES ('a','Old',?,?,0,'primary')", (NOW.isoformat(), (NOW + timedelta(hours=1)).isoformat()))
+    c.commit(); c.close()
+    assert Store(db).events()[0].location == ""

@@ -134,6 +134,8 @@
   .chip.task { background: none; border: 1px solid var(--orange); color: var(--text); }
   .chip.task.done { opacity: .5; text-decoration: line-through; }
   .chip .t { color: var(--muted); margin-right: 4px; }
+  .chip[data-ev], .blk[data-ev] { cursor: pointer; }
+  #evDlg a, .note a { color: var(--accent); }
   .more { font-size: 12px; color: var(--muted); padding: 0 6px; }
   .key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
   .key.allday { background: var(--accent); }
@@ -273,6 +275,8 @@
       <div class="nextcol right">
         <div id="nextEnds" class="muted"></div>
         <div id="nextLen" class="muted"></div>
+        <div id="nextWhere"></div>
+        <div id="nextDesc" class="muted"></div>
         <div id="nextAfter" class="muted"></div>
       </div>
     </div>
@@ -390,6 +394,14 @@
   <div id="calBody"></div>
   <div class="note" style="margin-top:8px"><span class="key allday"></span> all-day event &nbsp; <span class="key ev"></span> timed event &nbsp; <span class="key tk"></span> task due</div>
 </section>
+
+<dialog id="evDlg">
+  <div class="cardhead"><h2 id="evTitle" style="text-transform:none;letter-spacing:0;color:var(--text);font-size:18px"></h2><button class="small" id="closeEv" type="button">Close</button></div>
+  <div id="evWhen" class="muted"></div>
+  <div id="evWhere" style="margin-top:10px"></div>
+  <div id="evDesc" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+  <div id="evLink" style="margin-top:12px"></div>
+</dialog>
 
 <dialog id="schedDlg">
   <div class="cardhead"><h2>Schedule check</h2><button class="small" id="closeSched" type="button">Close</button></div>
@@ -524,6 +536,8 @@ function render(s) {
   fadeText("nextLeft", n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "");
   fadeText("nextEnds", n ? `Ends ${time(n.end)}` : "");
   fadeText("nextLen", n ? `${human(n.minutes_long)} long · ${n.source === "task" ? "task" : "calendar event"}` : "");
+  fadeText("nextWhere", n && n.location ? `At: ${n.location}` : "");
+  fadeText("nextDesc", n && n.description ? n.description.replace(/\s+/g, " ").slice(0, 110) + (n.description.length > 110 ? "…" : "") : "");
   fadeText("nextAfter", n && n.after ? `Then: ${n.after.title} (${fmt(n.after.start)})` : "");
   fadeText("sNextTitle", n ? n.title : "Nothing coming up");
   fadeText("sNextLeft", n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "Press Sync now");
@@ -802,7 +816,7 @@ function monthHtml(from) {
   let h = `<div class="mgrid">` + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(n => `<div class="dow">${n}</div>`).join("");
   for (let i = 0; i < 42; i++) {
     const day = addDays(from, i), items = [];
-    for (const e of evOn(day)) items.push(`<div class="chip ${e.all_day ? "allday" : ""}" title="${esc(e.title)}">${e.all_day ? "" : `<span class="t">${hhmm(new Date(e.start))}</span>`}${esc(e.title)}</div>`);
+    for (const e of evOn(day)) items.push(`<div class="chip ${e.all_day ? "allday" : ""}" data-ev="${calData.events.indexOf(e)}" title="${esc(e.title)}">${e.all_day ? "" : `<span class="t">${hhmm(new Date(e.start))}</span>`}${esc(e.title)}</div>`);
     for (const t of tasksOn(day)) items.push(`<div class="chip task ${t.done ? "done" : ""}" title="Task due ${hhmm(new Date(t.due))}">${esc(t.title)}</div>`);
     const shown = items.slice(0, 4).join("") + (items.length > 4 ? `<div class="more">+${items.length - 4} more</div>` : "");
     h += `<div class="mday ${day.getMonth() !== calAnchor.getMonth() ? "other" : ""} ${sameDay(day, today) ? "today" : ""}" data-day="${day.getTime()}"><span class="num">${day.getDate()}</span>${shown}</div>`;
@@ -814,7 +828,7 @@ function weekHtml(from) {
   let h = `<div class="wk"><div class="wkhead"><div></div>` + days.map(d =>
     `<div class="h ${sameDay(d, today) ? "today" : ""}">${d.toLocaleDateString([], {weekday: "short"})}<b>${d.getDate()}</b></div>`).join("") + `</div>`;
   h += `<div class="wkallday"><div></div>` + days.map(d => `<div>${evOn(d).filter(e => e.all_day).map(e =>
-    `<div class="chip allday" title="${esc(e.title)}">${esc(e.title)}</div>`).join("")}</div>`).join("") + `</div>`;
+    `<div class="chip allday" data-ev="${calData.events.indexOf(e)}" title="${esc(e.title)}">${esc(e.title)}</div>`).join("")}</div>`).join("") + `</div>`;
   h += `<div class="wkscroll"><div class="wkbody"><div class="wkgutter">` +
        [...Array(24)].map((_, i) => i ? `<span style="top:${i * 48}px">${i % 12 || 12}${i < 12 ? "am" : "pm"}</span>` : "").join("") + `</div>`;
   for (const d of days) {
@@ -835,7 +849,8 @@ function weekHtml(from) {
       const left = (b.c / b.n * 100).toFixed(2), width = (100 / b.n - 1).toFixed(2), top = (b.s / 60 * 48).toFixed(1), height = ((b.e - b.s) / 60 * 48 - 1).toFixed(1);
       const title = esc(b.e0.title);
       const when = b.kind === "ev" ? `${hhmm(new Date(b.e0.start))} – ${hhmm(new Date(b.e0.end))}` : `due ${hhmm(new Date(b.e0.due))}`;
-      return `<div class="blk ${b.kind === "task" ? "task" + (b.e0.done ? " done" : "") : ""}" style="top:${top}px;height:${height}px;left:${left}%;width:${width}%" title="${title} (${when})"><span class="t">${when}</span>${title}</div>`;
+      const evAttr = b.kind === "ev" ? ` data-ev="${calData.events.indexOf(b.e0)}"` : "";
+      return `<div class="blk ${b.kind === "task" ? "task" + (b.e0.done ? " done" : "") : ""}"${evAttr} style="top:${top}px;height:${height}px;left:${left}%;width:${width}%" title="${title} (${when})"><span class="t">${when}</span>${title}</div>`;
     }).join("");
     if (sameDay(d, today)) h += `<div class="nowline" style="top:${((Date.now() - d) / 60000 / 60 * 48).toFixed(1)}px"></div>`;
     h += `</div>`;
@@ -846,7 +861,21 @@ $("calPrev").onclick = () => { calAnchor = calMode === "month" ? new Date(calAnc
 $("calNext").onclick = () => { calAnchor = calMode === "month" ? new Date(calAnchor.getFullYear(), calAnchor.getMonth() + 1, 1) : addDays(calAnchor, 7); loadCal(); };
 $("calToday").onclick = () => { calAnchor = dayStart(new Date()); loadCal(); };
 document.querySelectorAll("[data-cv]").forEach(b => b.onclick = () => { calMode = b.dataset.cv; loadCal(); });
+function showEvent(e) {
+  $("evTitle").textContent = e.title;
+  $("evWhen").textContent = e.all_day ? `${new Date(e.start).toLocaleDateString([], {weekday: "long", day: "numeric", month: "long"})} · all day`
+    : `${fmt(e.start)} – ${time(e.end)}`;
+  $("evWhere").innerHTML = e.location
+    ? `<b>Where:</b> ${esc(e.location)} · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.location)}" target="_blank" rel="noopener noreferrer">Open in Maps</a>` : "";
+  $("evDesc").textContent = e.description || "";
+  $("evLink").innerHTML = e.link && /^https:\/\/(www\.)?google\.com\//.test(e.link)
+    ? `<a href="${esc(e.link)}" target="_blank" rel="noopener noreferrer">Open in Google Calendar</a>` : "";
+  $("evDlg").showModal();
+}
+$("closeEv").onclick = () => $("evDlg").close();
 $("calBody").onclick = ev => {
+  const chip = ev.target.closest("[data-ev]");
+  if (chip) { const e = calData.events[Number(chip.dataset.ev)]; if (e) showEvent(e); return; }
   const cell = ev.target.closest(".mday");
   if (cell) { calAnchor = new Date(Number(cell.dataset.day)); calMode = "week"; loadCal(); }  // click a day to see its week
 };

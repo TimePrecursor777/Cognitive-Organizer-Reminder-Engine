@@ -1,4 +1,6 @@
 """Google Calendar sign-in and event fetching (read-only access)."""
+import html
+import re
 from datetime import datetime, timedelta, timezone
 
 from .config import credentials_path, token_path
@@ -40,6 +42,13 @@ def _parse(when: dict) -> tuple[datetime, bool]:
     return day.astimezone(), True
 
 
+def _plain(text: str) -> str:
+    """Google descriptions can contain HTML. Keep the words, drop the markup, cap the length."""
+    text = re.sub(r"<\s*br\s*/?\s*>|</\s*(p|div|li)\s*>", "\n", text, flags=re.I)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()[:2000]
+
+
 def fetch_events(days_ahead: int = 90, calendar_id: str = "primary", days_back: int = 30) -> list[Event]:
     from googleapiclient.discovery import build
 
@@ -69,5 +78,8 @@ def fetch_events(days_ahead: int = 90, calendar_id: str = "primary", days_back: 
         events.append(Event(
             id=item["id"], title=item.get("summary", "(no title)"),
             start=start, end=end, all_day=all_day, calendar=calendar_id,
+            location=(item.get("location") or "").strip(),
+            description=_plain(item.get("description") or ""),
+            link=item.get("htmlLink") or "",
         ))
     return events

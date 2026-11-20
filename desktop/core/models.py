@@ -10,6 +10,9 @@ class Event:
     end: datetime
     all_day: bool = False
     calendar: str = "primary"
+    location: str = ""
+    description: str = ""
+    link: str = ""  # opens the event in Google Calendar
 
 
 @dataclass(frozen=True)
