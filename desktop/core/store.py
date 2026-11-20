@@ -107,6 +107,11 @@ class Store:
                 (e.id, e.title, e.start.isoformat(), e.end.isoformat(), int(e.all_day), e.calendar,
                  e.location, e.description, e.link))
 
+    def delete_event(self, event_id: str, calendar: str = "primary") -> bool:
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM events WHERE id = ? AND calendar = ?", (event_id, calendar))
+        return cur.rowcount > 0
+
     def events(self) -> list[Event]:
         rows = self.conn.execute(
             "SELECT id, title, start, end, all_day, calendar, location, description, link FROM events ORDER BY start"
@@ -292,6 +297,11 @@ class Store:
         row = self.conn.execute("SELECT minutes FROM places WHERE name = ?", (name.strip().lower(),)).fetchone()
         return row[0] if row else None
 
+    def delete_place(self, name: str) -> bool:
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM places WHERE name = ?", (name.strip().lower(),))
+        return cur.rowcount > 0
+
     def places(self) -> dict[str, int]:
         return dict(self.conn.execute("SELECT name, minutes FROM places ORDER BY name"))
 
@@ -303,6 +313,14 @@ class Store:
         with self.conn:
             self.conn.execute("INSERT OR REPLACE INTO destinations VALUES (?, ?, ?)",
                               (name.strip().lower(), stop_id, int(walk_minutes)))
+
+    def destinations(self) -> list[tuple[str, str, int]]:
+        return self.conn.execute("SELECT name, stop_id, walk_minutes FROM destinations ORDER BY name").fetchall()
+
+    def delete_destination(self, name: str) -> bool:
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM destinations WHERE name = ?", (name.strip().lower(),))
+        return cur.rowcount > 0
 
     def get_destination(self, name: str) -> tuple[str, int] | None:
         row = self.conn.execute("SELECT stop_id, walk_minutes FROM destinations WHERE name = ?",

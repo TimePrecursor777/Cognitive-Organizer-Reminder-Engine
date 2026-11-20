@@ -280,6 +280,111 @@ def save_event_now(store: Store, body: dict) -> Event:
     return event
 
 
+SETUP_PREFIXES = ("/api/routine/", "/api/setting", "/api/place/", "/api/bus/")
+SETTING_KEYS = {"default_walk_buffer_minutes": (0, 60), "bus_stop_cushion_minutes": (0, 30)}
+
+
+def _timetable():
+    from . import gtfs
+    from .config import gtfs_path
+    tt = gtfs.Timetable(gtfs_path())
+    return tt if tt.is_loaded() else None
+
+
+def setup_state(store: Store, timetable=None) -> dict:
+    """Everything the Routines and bus tab shows."""
+    tt = timetable if timetable is not None else _timetable()
+
+    def stop_name(sid: str) -> str:
+        if tt is None:
+            return sid
+        row = tt.conn.execute("SELECT name FROM stops WHERE stop_id = ?", (sid,)).fetchone()
+        return row[0] if row else sid
+
+    home = store.get_setting("home_stop")
+    return {
+        "routines": [{"id": r.id, "title": r.title, "time": r.trigger_time, "minutes": r.estimated_minutes,
+                      "weekdays": r.weekdays, "blocker": r.departure_blocker} for r in store.routines()],
+        "settings": {"walk": store.walk_buffer_minutes(), "cushion": store.bus_cushion_minutes()},
+        "bus": {"loaded": tt is not None,
+                "home": {"id": home, "name": stop_name(home)} if home else None,
+                "destinations": [{"name": n, "stop_id": sid, "stop": stop_name(sid), "walk": w}
+                                 for n, sid, w in store.destinations()]},
+        "places": [{"name": n, "minutes": m} for n, m in store.places().items()],
+    }
+
+
+def _num(body: dict, key: str, low: int, high: int, label: str) -> int:
+    try:
+        value = int(body.get(key))
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} should be a number.") from None
+    if not low <= value <= high:
+        raise ValueError(f"{label} should be between {low} and {high}.")
+    return value
+
+
+def setup_action(store: Store, path: str, body: dict, timetable=None) -> dict:
+    """Handle the Routines and bus tab's changes. Raises ValueError with a friendly message."""
+    name = str(body.get("name", "")).strip().lower()
+    if path == "/api/routine/add":
+        title = str(body.get("title", "")).strip()
+        if not title:
+            raise ValueError("Give the routine a name.")
+        days = ",".join(str(int(d)) for d in body.get("weekdays") or [])
+        try:
+            rid = store.add_routine(title[:120], str(body.get("time") or "08:00"),
+                                    estimated_minutes=_num(body, "minutes", 1, 600, "Minutes"),
+                                    departure_blocker=bool(body.get("blocker")), weekdays=days)
+        except ValueError as exc:
+            raise ValueError(str(exc) if "weekdays" in str(exc) else "Pick a time like 07:30.") from None
+        return {"id": rid}
+    if path == "/api/routine/delete":
+        return {"ok": store.delete_routine(_num(body, "id", 0, 10**9, "Routine"))}
+    if path == "/api/setting":
+        key = str(body.get("key", ""))
+        if key not in SETTING_KEYS:
+            raise ValueError("Unknown setting.")
+        store.set_setting(key, str(_num(body, "value", *SETTING_KEYS[key], "That setting")))
+        return {"ok": True}
+    if path == "/api/place/set":
+        if not name:
+            raise ValueError("Give the place a name.")
+        store.set_place(name[:60], _num(body, "minutes", 0, 600, "Trip minutes"))
+        return {"ok": True}
+    if path == "/api/place/delete":
+        return {"ok": store.delete_place(name)}
+    if path == "/api/bus/dest/delete":
+        return {"ok": store.delete_destination(name)}
+    if path in ("/api/bus/home", "/api/bus/dest"):
+        tt = timetable if timetable is not None else _timetable()
+        if tt is None:
+            raise ValueError("The bus timetable isn't loaded yet. Run: python -m core bus update")
+        stop = str(body.get("stop_id", ""))
+        if not tt.conn.execute("SELECT 1 FROM stops WHERE stop_id = ?", (stop,)).fetchone():
+            raise ValueError("Pick a stop from the search results.")
+        if path == "/api/bus/home":
+            store.set_setting("home_stop", stop)
+        else:
+            if not name:
+                raise ValueError("Give the place a name, like wintec.")
+            store.set_destination(name[:40], stop, _num(body, "walk", 0, 120, "Walk minutes"))
+        return {"ok": True}
+    raise KeyError(path)
+
+
+def delete_event_now(store: Store, event_id: str) -> bool:
+    """Delete the event from Google Calendar, then from the local copy."""
+    if not event_id:
+        raise ValueError("Which event?")
+    try:
+        from . import gcal
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(f"CORE is missing '{exc.name}'; start it with the Python from your .venv-core.") from exc
+    gcal.delete_event(event_id)
+    return store.delete_event(event_id)
+
+
 def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
     db = db or db_path()
 
@@ -326,6 +431,13 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 if not timedelta(0) < end - start <= timedelta(days=62):
                     return self._json(400, {"error": "Ask for between 1 and 62 days at a time."})
                 return self._json(200, calendar_state(Store(db), start, end))
+            if path == "/api/setup":
+                return self._json(200, setup_state(Store(db)))
+            if path == "/api/stops":
+                tt = _timetable()
+                q = next((unquote(v) for k, _, v in (p.partition("=") for p in query.split("&")) if k == "q"), "")
+                found = tt.find_stops(q, 12) if tt and len(q.strip()) >= 2 else []
+                return self._json(200, {"stops": [{"id": i, "name": n, "code": c} for i, n, c in found]})
             self._json(404, {"error": "not found"})
 
         def do_POST(self):
@@ -352,6 +464,21 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 except Exception as exc:  # Google refused, no sign-in, offline...
                     return self._json(500, {"error": str(exc)})
                 return self._json(200, {"id": event.id})
+            if self.path.startswith(SETUP_PREFIXES):
+                try:
+                    return self._json(200, setup_action(store, self.path, body))
+                except ValueError as exc:
+                    return self._json(400, {"error": str(exc)})
+                except KeyError:
+                    return self._json(404, {"error": "not found"})
+            if self.path == "/api/event/delete":
+                try:
+                    ok = delete_event_now(store, str(body.get("id", "")))
+                except ValueError as exc:
+                    return self._json(400, {"error": str(exc)})
+                except Exception as exc:
+                    return self._json(500, {"error": str(exc)})
+                return self._json(200, {"ok": ok})
             if self.path == "/api/done":
                 key = str(body.get("key", ""))
                 valid = {rules.reminder_key(r) for r in active_reminders(store, _now())}

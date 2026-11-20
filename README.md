@@ -190,3 +190,7 @@ Then `@wintec 9am` (or `Class @wintec 9am`) finds the bus from your stop that ge
 ## Adding and editing events
 
 In the Calendar tab, press **+ Event** to add one, or click an event and press **Edit**. Changes are saved straight to your Google Calendar. This needs write permission, so the first time you save (or sync) after updating, Google asks you to sign in again once; click through and it remembers.
+
+## Routines & bus tab
+
+The third tab lets you manage daily routines (chores CORE adds each day), your home bus stop and places you reach by bus (the `@work 9am` trick), saved trip times for places, and settings such as the walk buffer. Everything here can still be done from the command line too.
