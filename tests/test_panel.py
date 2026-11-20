@@ -378,3 +378,15 @@ def test_setup_tab_routines_settings_places_and_bus(tmp_path):
     act("/api/routine/delete", {"id": s["routines"][0]["id"]}); act("/api/place/delete", {"name": "gym"}); act("/api/bus/dest/delete", {"name": "work"})
     s = panel.setup_state(store, tt)
     assert not s["routines"] and not s["places"] and not s["bus"]["destinations"]
+
+
+def test_delete_event(tmp_path, monkeypatch):
+    import pytest
+    from core import gcal
+    store = make_store(tmp_path, [ev("a", 60), ev("b", 120)])
+    gone = []
+    monkeypatch.setattr(gcal, "delete_event", lambda event_id, calendar_id="primary": gone.append(event_id))
+    assert panel.delete_event_now(store, "a") and gone == ["a"]
+    assert [e.id for e in store.events()] == ["b"]
+    with pytest.raises(ValueError):
+        panel.delete_event_now(store, "")

@@ -112,3 +112,10 @@ def save_event(title: str, start: datetime, end: datetime, all_day: bool = False
     else:
         item = events.insert(calendarId=calendar_id, body=body).execute()
     return _to_event(item, calendar_id)
+
+
+def delete_event(event_id: str, calendar_id: str = "primary") -> None:
+    from googleapiclient.discovery import build
+
+    service = build("calendar", "v3", credentials=get_credentials(), cache_discovery=False)
+    service.events().delete(calendarId=calendar_id, eventId=event_id).execute()

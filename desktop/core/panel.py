@@ -373,6 +373,18 @@ def setup_action(store: Store, path: str, body: dict, timetable=None) -> dict:
     raise KeyError(path)
 
 
+def delete_event_now(store: Store, event_id: str) -> bool:
+    """Delete the event from Google Calendar, then from the local copy."""
+    if not event_id:
+        raise ValueError("Which event?")
+    try:
+        from . import gcal
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(f"CORE is missing '{exc.name}'; start it with the Python from your .venv-core.") from exc
+    gcal.delete_event(event_id)
+    return store.delete_event(event_id)
+
+
 def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
     db = db or db_path()
 
@@ -459,6 +471,14 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                     return self._json(400, {"error": str(exc)})
                 except KeyError:
                     return self._json(404, {"error": "not found"})
+            if self.path == "/api/event/delete":
+                try:
+                    ok = delete_event_now(store, str(body.get("id", "")))
+                except ValueError as exc:
+                    return self._json(400, {"error": str(exc)})
+                except Exception as exc:
+                    return self._json(500, {"error": str(exc)})
+                return self._json(200, {"ok": ok})
             if self.path == "/api/done":
                 key = str(body.get("key", ""))
                 valid = {rules.reminder_key(r) for r in active_reminders(store, _now())}

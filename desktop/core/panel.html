@@ -460,7 +460,7 @@
   <div id="evWhere" style="margin-top:10px"></div>
   <div id="evDesc" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
   <div id="evLink" style="margin-top:12px"></div>
-  <div style="margin-top:12px"><button class="small" id="editEv" type="button">Edit</button></div>
+  <div style="margin-top:12px"><button class="small" id="editEv" type="button">Edit</button> <button class="small" id="delEv" type="button">Delete</button> <span id="delAsk" hidden>Delete from Google Calendar? <button class="small" id="delYes" type="button">Yes, delete</button> <button class="small" id="delNo" type="button">Keep</button></span></div>
 </dialog>
 
 <dialog id="editDlg">
@@ -939,7 +939,7 @@ $("calToday").onclick = () => { calAnchor = dayStart(new Date()); loadCal(); };
 document.querySelectorAll("[data-cv]").forEach(b => b.onclick = () => { calMode = b.dataset.cv; loadCal(); });
 let editShown = null;
 function showEvent(e) {
-  editShown = e;
+  editShown = e; $("delAsk").hidden = true; $("delEv").hidden = false;
   $("evTitle").textContent = e.title;
   $("evWhen").textContent = e.all_day ? `${new Date(e.start).toLocaleDateString([], {weekday: "long", day: "numeric", month: "long"})} · all day`
     : `${fmt(e.start)} – ${time(e.end)}`;
@@ -982,6 +982,12 @@ function openEdit(e) {
   $("fErr").textContent = ""; $("evDlg").close(); $("editDlg").showModal();
 }
 $("fAll").onchange = fieldType;
+$("delEv").onclick = () => { $("delEv").hidden = true; $("delAsk").hidden = false; };
+$("delNo").onclick = () => { $("delAsk").hidden = true; $("delEv").hidden = false; };
+$("delYes").onclick = async () => {
+  try { await post("/api/event/delete", {id: editShown.id}); $("evDlg").close(); loadCal(); load(); say("Event deleted."); }
+  catch (err) { say(err.message, true); }
+};
 $("addEv").onclick = () => openEdit(null);
 $("editEv").onclick = () => openEdit(editShown);
 $("closeEdit").onclick = () => $("editDlg").close();

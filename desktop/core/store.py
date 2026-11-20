@@ -107,6 +107,11 @@ class Store:
                 (e.id, e.title, e.start.isoformat(), e.end.isoformat(), int(e.all_day), e.calendar,
                  e.location, e.description, e.link))
 
+    def delete_event(self, event_id: str, calendar: str = "primary") -> bool:
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM events WHERE id = ? AND calendar = ?", (event_id, calendar))
+        return cur.rowcount > 0
+
     def events(self) -> list[Event]:
         rows = self.conn.execute(
             "SELECT id, title, start, end, all_day, calendar, location, description, link FROM events ORDER BY start"
