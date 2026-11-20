@@ -2,6 +2,12 @@
 
 A local-first assistant that reads your Google Calendar on your PC and reminds you before things happen, first in the terminal and later on a desk device (ESP32 + LED ring).
 
+## Easy start (Windows)
+
+Double-click **`Start CORE.bat`** in the project folder. It finds your `.venv-core` Python, installs the packages the first time, and opens the control panel in your browser. Close its window to stop CORE. For a desktop icon: right-click `Start CORE.bat` > Show more options > Send to > Desktop (create shortcut).
+
+Running `python -m core` with no command does the same as `python -m core panel`.
+
 ## Plan
 
 1. **Desktop program (this folder: `desktop/`).** Syncs Google Calendar into a local database and turns events into reminders using simple rules.

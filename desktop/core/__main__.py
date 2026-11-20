@@ -321,7 +321,7 @@ def cmd_watch(args):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="core", description="CORE desktop program")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
     sub.add_parser("login").set_defaults(func=cmd_login)
     s = sub.add_parser("sync"); s.add_argument("--days", type=int, default=14); s.set_defaults(func=cmd_sync)
     u = sub.add_parser("upcoming"); u.add_argument("--limit", type=int, default=20); u.set_defaults(func=cmd_upcoming)
@@ -381,6 +381,8 @@ def main(argv=None):
     w.add_argument("--sync-minutes", type=int, default=5)
     w.set_defaults(func=cmd_watch)
     args = p.parse_args(argv)
+    if args.cmd is None:  # `python -m core` on its own opens the control panel
+        args = p.parse_args(["panel"])
     try:
         args.func(args)
     except (FileNotFoundError, ValueError) as exc:
