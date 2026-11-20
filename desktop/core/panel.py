@@ -1,0 +1,186 @@
+"""Control panel: a small web page served from your own PC.
+
+    python -m core panel
+
+It only listens on 127.0.0.1, so nothing outside this computer can reach it.
+The same server will later talk to the ESP32 desk device.
+"""
+import json
+import threading
+import webbrowser
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import rules, schedule
+from .config import db_path
+from .store import Store
+
+DEFAULT_PORT = 8765
+PAGE = Path(__file__).with_name("panel.html")
+LEDS = 24
+CSRF_HEADER = "X-CORE-Panel"
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _iso(dt: datetime) -> str:
+    return dt.isoformat()
+
+
+def done_key(reminder: rules.Reminder) -> str:
+    return "done|" + rules.reminder_key(reminder)
+
+
+def active_reminders(store: Store, now: datetime) -> list[rules.Reminder]:
+    """The most recent reminder that has fired for each event still on, and not marked done."""
+    latest: dict[str, rules.Reminder] = {}
+    for event in store.events():
+        if event.end <= now:
+            continue
+        fired = [r for r in rules.reminders_for(event) if r.at <= now]
+        if fired:
+            latest[event.id] = max(fired, key=lambda r: r.at)
+    out = [r for r in latest.values() if not store.is_acknowledged(done_key(r))]
+    return sorted(out, key=lambda r: r.event.start)
+
+
+def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_GAP) -> dict:
+    events = store.events()
+    issues = schedule.issues_since(events, now, min_gap)
+    flags: dict[str, set[str]] = {}
+    for issue in issues:
+        for e in (issue.first, issue.second):
+            flags.setdefault(e.id, set()).add(issue.kind)
+
+    nxt = rules.next_event(events, now)
+    next_info = None
+    if nxt:
+        left = nxt.start - now
+        next_info = {
+            "title": nxt.title,
+            "start": _iso(nxt.start),
+            "minutes_left": int(left.total_seconds() // 60),
+            "fraction": rules.countdown_fraction(nxt, now),
+        }
+
+    def ev(e):
+        return {"title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day}
+
+    return {
+        "now": _iso(now),
+        "leds": LEDS,
+        "min_gap_minutes": int(min_gap.total_seconds() // 60),
+        "next": next_info,
+        "events": [dict(ev(e), flags=sorted(flags.get(e.id, ()))) for e in events if e.end > now],
+        "issues": [
+            {"kind": i.kind, "minutes": round(i.amount.total_seconds() / 60),
+             "first": ev(i.first), "second": ev(i.second)}
+            for i in issues
+        ],
+        "active": [
+            {"key": rules.reminder_key(r), "message": r.message, "kind": r.kind,
+             "at": _iso(r.at), "event": r.event.title}
+            for r in active_reminders(store, now)
+        ],
+    }
+
+
+def sync_now(store: Store) -> int:
+    from .gcal import fetch_events
+    events = fetch_events()
+    store.replace_events(events)
+    return len(events)
+
+
+def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
+    db = db or db_path()
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "CORE"
+
+        def log_message(self, *args):  # keep the terminal quiet
+            pass
+
+        def _host_ok(self) -> bool:
+            p = self.server.server_address[1]
+            return self.headers.get("Host") in (f"127.0.0.1:{p}", f"localhost:{p}")
+
+        def _send(self, code: int, body: bytes, ctype: str):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, data: dict):
+            self._send(code, json.dumps(data).encode(), "application/json")
+
+        def do_GET(self):
+            if not self._host_ok():
+                return self._json(403, {"error": "bad host"})
+            path, _, query = self.path.partition("?")
+            if path == "/":
+                return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if path == "/api/state":
+                gap = schedule.MIN_GAP
+                for part in query.split("&"):
+                    if part.startswith("gap=") and part[4:].isdigit():
+                        gap = timedelta(minutes=min(int(part[4:]), 24 * 60))
+                return self._json(200, build_state(Store(db), _now(), gap))
+            self._json(404, {"error": "not found"})
+
+        def do_POST(self):
+            # Only our own page sets this header, which blocks other websites from poking the server.
+            if not self._host_ok() or self.headers.get(CSRF_HEADER) != "1":
+                return self._json(403, {"error": "forbidden"})
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                return self._json(400, {"error": "bad json"})
+            store = Store(db)
+            if self.path == "/api/sync":
+                try:
+                    count = sync_now(store)
+                except Exception as exc:  # show the reason in the page
+                    return self._json(500, {"error": str(exc)})
+                return self._json(200, {"synced": count})
+            if self.path == "/api/done":
+                key = str(body.get("key", ""))
+                valid = {rules.reminder_key(r) for r in active_reminders(store, _now())}
+                if key not in valid:
+                    return self._json(404, {"error": "unknown reminder"})
+                store.acknowledge("done|" + key, _now())
+                return self._json(200, {"ok": True})
+            self._json(404, {"error": "not found"})
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+def run(port: int = DEFAULT_PORT, open_browser: bool = True, sync_minutes: int = 5) -> None:
+    server = make_server(port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    stop = threading.Event()
+
+    def auto_sync():
+        while not stop.is_set():
+            try:
+                sync_now(Store(db_path()))
+            except Exception as exc:
+                print(f"Auto-sync failed ({exc}); using saved events.")
+            stop.wait(sync_minutes * 60)
+
+    if sync_minutes > 0:
+        threading.Thread(target=auto_sync, daemon=True).start()
+    print(f"CORE control panel running at {url}  (Ctrl+C to stop)")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    finally:
+        stop.set()
+        server.server_close()

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CORE control panel</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1b1f27; --muted: #667085; --line: #e3e6eb;
+    --accent: #3b6cf6; --ok: #1f9d55; --warn: #d98a00; --bad: #d92d3a; --off: #d5d9e0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --card: #1b2029; --text: #e8ebf0; --muted: #9aa4b2; --line: #2a303b;
+      --accent: #6b8cff; --ok: #3ecf7d; --warn: #f0a92e; --bad: #ff6470; --off: #2c3340;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+           border-bottom: 1px solid var(--line); background: var(--card); }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .06em; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text);
+           border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .55; cursor: default; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 40px;
+         display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .wide { grid-column: 1 / -1; }
+  .ringbox { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .ringbox svg { width: 170px; height: 170px; flex: none; }
+  .big { font-size: 22px; font-weight: 600; }
+  .muted { color: var(--muted); }
+  .row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .row .grow { flex: 1; min-width: 0; }
+  .row .title { overflow-wrap: anywhere; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid currentColor; white-space: nowrap; }
+  .tag.overlap { color: var(--bad); } .tag.tight { color: var(--warn); } .tag.ok { color: var(--ok); }
+  .issue { padding: 9px 0; border-top: 1px solid var(--line); }
+  .issue:first-of-type { border-top: 0; }
+  .gap { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 13px; }
+  .gap input { width: 64px; font: inherit; padding: 4px 6px; border-radius: 6px;
+               border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  #msg { font-size: 13px; color: var(--muted); }
+  #msg.error { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>CORE</h1>
+  <span class="sub">control panel</span>
+  <span class="spacer"></span>
+  <span id="msg"></span>
+  <button id="sync" class="primary">Sync now</button>
+</header>
+<main>
+  <section class="card">
+    <h2>Next up</h2>
+    <div class="ringbox">
+      <svg id="ring" viewBox="0 0 200 200" role="img" aria-label="Countdown ring"></svg>
+      <div>
+        <div id="nextTitle" class="big">…</div>
+        <div id="nextWhen" class="muted"></div>
+        <div id="nextLeft"></div>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:10px;font-size:13px">
+      This is what the LED ring on your desk will show: it empties during the last hour.
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Reminders needing you</h2>
+    <div id="active"></div>
+  </section>
+
+  <section class="card">
+    <h2>Schedule check</h2>
+    <div id="issues"></div>
+    <div class="gap">Too close means under
+      <input id="gap" type="number" min="0" max="240" value="15"> minutes apart</div>
+  </section>
+
+  <section class="card">
+    <h2>Coming up</h2>
+    <div id="events"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = iso => new Date(iso).toLocaleString([], {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+const time = iso => new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const span = (a, b) => `${fmt(a)} – ${time(b)}`;
+
+function human(min) {
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h < 24) return m ? `${h} h ${m} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  return `${d} day${d === 1 ? "" : "s"}`;
+}
+
+function drawRing(leds, fraction, minutesLeft) {
+  const lit = Math.round(fraction * leds);
+  const colour = minutesLeft == null ? "--off" : minutesLeft < 10 ? "--bad" : minutesLeft < 30 ? "--warn" : "--ok";
+  let out = "";
+  for (let i = 0; i < leds; i++) {
+    const a = (i / leds) * 2 * Math.PI - Math.PI / 2;
+    const x = 100 + 80 * Math.cos(a), y = 100 + 80 * Math.sin(a);
+    out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="var(${i < lit ? colour : "--off"})"/>`;
+  }
+  $("ring").innerHTML = out;
+}
+
+function render(s) {
+  const n = s.next;
+  drawRing(s.leds, n ? n.fraction : 0, n ? n.minutes_left : null);
+  $("nextTitle").textContent = n ? n.title : "Nothing coming up";
+  $("nextWhen").textContent = n ? fmt(n.start) : "Press Sync now if you expected events.";
+  $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` : "";
+
+  $("active").innerHTML = s.active.length ? s.active.map(a => `
+    <div class="row"><div class="grow"><div class="title">${esc(a.message)}</div>
+      <div class="muted" style="font-size:13px">${esc(a.kind)} · ${fmt(a.at)}</div></div>
+      <button data-key="${esc(a.key)}">Done</button></div>`).join("")
+    : `<div class="muted">Nothing needs you right now.</div>`;
+
+  $("issues").innerHTML = s.issues.length ? s.issues.map(i => `
+    <div class="issue"><span class="tag ${i.kind}">${i.kind === "overlap" ? `Overlap ${human(i.minutes)}` : `Too close: ${human(i.minutes)} between`}</span>
+      <div style="margin-top:6px">${esc(i.first.title)} <span class="muted">${span(i.first.start, i.first.end)}</span></div>
+      <div>${esc(i.second.title)} <span class="muted">${span(i.second.start, i.second.end)}</span></div></div>`).join("")
+    : `<span class="tag ok">All clear</span> <span class="muted">No overlaps, and nothing too close.</span>`;
+
+  $("events").innerHTML = s.events.length ? s.events.slice(0, 30).map(e => `
+    <div class="row"><div class="grow"><div class="title">${esc(e.title)}</div>
+      <div class="muted" style="font-size:13px">${e.all_day ? new Date(e.start).toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"}) + " · all day" : span(e.start, e.end)}</div></div>
+      ${e.flags.map(f => `<span class="tag ${f}">${f === "overlap" ? "overlap" : "too close"}</span>`).join(" ")}</div>`).join("")
+    : `<div class="muted">No upcoming events.</div>`;
+}
+
+function say(text, error) { $("msg").textContent = text; $("msg").className = error ? "error" : ""; }
+
+async function load() {
+  try {
+    const gap = Math.max(0, parseInt($("gap").value || "15", 10));
+    const r = await fetch(`/api/state?gap=${gap}`);
+    render(await r.json());
+  } catch (e) { say("Can't reach CORE. Is it still running?", true); }
+}
+
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"X-CORE-Panel": "1", "Content-Type": "application/json"},
+                               body: JSON.stringify(body || {})});
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+$("sync").onclick = async () => {
+  $("sync").disabled = true; say("Syncing…");
+  try { const d = await post("/api/sync"); say(`Synced ${d.synced} events`); }
+  catch (e) { say(`Sync failed: ${e.message}`, true); }
+  $("sync").disabled = false; load();
+};
+$("active").onclick = async ev => {
+  const key = ev.target.dataset && ev.target.dataset.key;
+  if (!key) return;
+  try { await post("/api/done", {key}); } catch (e) { say(e.message, true); }
+  load();
+};
+$("gap").onchange = load;
+
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>
