@@ -9,6 +9,7 @@ import json
 import sys
 import threading
 import webbrowser
+from urllib.parse import unquote
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -57,6 +58,21 @@ def _task_events(store: Store, now: datetime, within: timedelta = timedelta(hour
             for t in store.tasks() if t.due and now < t.due <= now + within and not t.parent_id]
 
 
+def happening_now(store: Store, events: list[Event], now: datetime) -> dict | None:
+    """What is going on right now: a calendar event in progress, or a task inside its own time window.
+    (Focus shows this; things that haven't started yet belong to Next up.)"""
+    current = [(e.start, e.end, e.title, "calendar") for e in events
+               if not e.all_day and e.start <= now < e.end]
+    current += [(t.due, t.due + timedelta(minutes=max(t.estimated_minutes, 1)), t.title, "task")
+                for t in store.tasks() if t.due and not t.parent_id
+                and t.due <= now < t.due + timedelta(minutes=max(t.estimated_minutes, 1))]
+    if not current:
+        return None
+    start, end, title, source = sorted(current)[0]
+    return {"title": title, "start": _iso(start), "end": _iso(end), "source": source,
+            "minutes_left": max(1, int((end - now).total_seconds() // 60))}
+
+
 def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_GAP) -> dict:
     store.generate_routine_tasks(now)  # today's routine chores appear on first look
     store.purge_archived(now)  # archived tasks are deleted for good after 14 days
@@ -76,6 +92,8 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
                        key=lambda e: e.start)
         next_info = {
             "end": _iso(nxt.end),
+            "location": nxt.location,
+            "description": nxt.description[:140],
             "minutes_long": int((nxt.end - nxt.start).total_seconds() // 60),
             "after": {"title": later[0].title, "start": _iso(later[0].start)} if later else None,
             "source": "task" if nxt.calendar == "task" else "calendar",
@@ -86,7 +104,8 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
         }
 
     def ev(e):
-        return {"title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day}
+        return {"id": e.id, "title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day,
+                "location": e.location, "description": e.description[:140]}
 
     return {
         "now": _iso(now),
@@ -101,6 +120,7 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
         ],
         "tasks": tasks_state(store, now),
         "runway": runway_state(store, events, now),
+        "now": happening_now(store, events, now),
         "active": [
             {"key": rules.reminder_key(r), "message": r.message, "kind": r.kind,
              "at": _iso(r.at), "event": r.event.title}
@@ -144,6 +164,20 @@ def tasks_state(store: Store, now: datetime) -> dict:
     return groups
 
 
+def calendar_state(store: Store, start: datetime, end: datetime) -> dict:
+    """Events and dated tasks that fall between `start` and `end`, for the Calendar tab."""
+    def ev(e):
+        return {"id": e.id, "title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day,
+                "location": e.location, "description": e.description, "link": e.link}
+
+    return {
+        "events": [ev(e) for e in store.events() if e.start < end and e.end > start],
+        "tasks": [{"id": t.id, "title": t.title, "due": _iso(t.due), "done": t.done,
+                   "minutes": t.estimated_minutes}
+                  for t in store.tasks(include_done=True) if t.due and start <= t.due < end],
+    }
+
+
 BULK_ACTIONS = ("done", "undone", "archive", "restore", "delete")
 
 
@@ -184,7 +218,7 @@ def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime
 def capture_task(store: Store, text: str, now: datetime, answers=None, client=None):
     """Add a task from one line of text (tags or plain English). See smart.capture."""
     from . import smart
-    return smart.capture(store, text, now, answers, client)
+    return smart.capture(store, text, now, answers, client, ask_length=True)
 
 
 def task_fields(body: dict) -> dict:
@@ -215,6 +249,35 @@ def sync_now(store: Store) -> int:
     events = fetch_events()
     store.replace_events(events)
     return len(events)
+
+
+def save_event_now(store: Store, body: dict) -> Event:
+    """Validate the form, save it to Google Calendar, and mirror it locally so it shows straight away."""
+    title = str(body.get("title", "")).strip()
+    if not title:
+        raise ValueError("Give the event a title.")
+    try:
+        start = datetime.fromisoformat(str(body.get("start", "")).replace("Z", "+00:00"))
+        end = datetime.fromisoformat(str(body.get("end", "")).replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError("Pick a start and end time.") from None
+    all_day = bool(body.get("all_day"))
+    if all_day:  # whole dates: local midnight, like events synced from Google
+        start, end = start.replace(tzinfo=None).astimezone(), end.replace(tzinfo=None).astimezone()
+        end = max(end, start + timedelta(days=1))
+    elif start.tzinfo is None or end.tzinfo is None:
+        raise ValueError("Pick a start and end time.")
+    elif end <= start:
+        raise ValueError("The end has to be after the start.")
+    try:
+        from . import gcal
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(f"CORE is missing '{exc.name}'; start it with the Python from your .venv-core.") from exc
+    event = gcal.save_event(
+        title, start, end, all_day, str(body.get("location", "")).strip()[:300],
+        str(body.get("description", "")).strip()[:2000], str(body.get("id") or "") or None)
+    store.upsert_event(event)
+    return event
 
 
 def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
@@ -253,6 +316,16 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                     if part.startswith("gap=") and part[4:].isdigit():
                         gap = timedelta(minutes=min(int(part[4:]), 24 * 60))
                 return self._json(200, build_state(Store(db), _now(), gap))
+            if path == "/api/calendar":
+                args = {k: unquote(v) for k, _, v in (p.partition("=") for p in query.split("&"))}
+                try:
+                    start = datetime.fromisoformat(args["from"]).astimezone()
+                    end = datetime.fromisoformat(args["to"]).astimezone()
+                except (KeyError, ValueError):
+                    return self._json(400, {"error": "Give from and to dates, like from=2026-11-01&to=2026-12-01."})
+                if not timedelta(0) < end - start <= timedelta(days=62):
+                    return self._json(400, {"error": "Ask for between 1 and 62 days at a time."})
+                return self._json(200, calendar_state(Store(db), start, end))
             self._json(404, {"error": "not found"})
 
         def do_POST(self):
@@ -271,6 +344,14 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 except Exception as exc:  # show the reason in the page
                     return self._json(500, {"error": str(exc)})
                 return self._json(200, {"synced": count})
+            if self.path == "/api/event/save":
+                try:
+                    event = save_event_now(store, body)
+                except ValueError as exc:
+                    return self._json(400, {"error": str(exc)})
+                except Exception as exc:  # Google refused, no sign-in, offline...
+                    return self._json(500, {"error": str(exc)})
+                return self._json(200, {"id": event.id})
             if self.path == "/api/done":
                 key = str(body.get("key", ""))
                 valid = {rules.reminder_key(r) for r in active_reminders(store, _now())}
@@ -284,7 +365,8 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 return self._json(200, {"ok": True})
             if self.path == "/api/capture":
                 try:
-                    answers = {str(k): int(v) for k, v in (body.get("answers") or {}).items()}
+                    answers = {str(k): (v if str(k) == "__length__" else int(v))
+                               for k, v in (body.get("answers") or {}).items()}
                     result = capture_task(store, str(body.get("text", "")), _now(), answers)
                 except (TypeError, ValueError) as exc:
                     return self._json(400, {"error": str(exc)})

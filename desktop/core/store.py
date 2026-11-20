@@ -77,27 +77,42 @@ class Store:
             "location_context": "TEXT NOT NULL DEFAULT 'anywhere'",
             "is_anchor": "INTEGER NOT NULL DEFAULT 0",
         }
+        event_columns = {row[1] for row in self.conn.execute("PRAGMA table_info(events)")}
         with self.conn:
             for name, decl in added.items():
                 if name not in columns:
                     self.conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {decl}")
+            for name in ("location", "description", "link"):
+                if name not in event_columns:
+                    self.conn.execute(f"ALTER TABLE events ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
 
     def replace_events(self, events: list[Event], calendar: str = "primary") -> None:
         """Make the local copy match what Google returned for this calendar."""
         with self.conn:
             self.conn.execute("DELETE FROM events WHERE calendar = ?", (calendar,))
             self.conn.executemany(
-                "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)",
-                [(e.id, e.title, e.start.isoformat(), e.end.isoformat(), int(e.all_day), e.calendar)
-                 for e in events],
+                "INSERT INTO events (id, title, start, end, all_day, calendar, location, description, link)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(e.id, e.title, e.start.isoformat(), e.end.isoformat(), int(e.all_day), e.calendar,
+                  e.location, e.description, e.link) for e in events],
             )
+
+    def upsert_event(self, e: Event) -> None:
+        """Put one event straight into the local copy (used right after saving it to Google)."""
+        with self.conn:
+            self.conn.execute("DELETE FROM events WHERE id = ? AND calendar = ?", (e.id, e.calendar))
+            self.conn.execute(
+                "INSERT INTO events (id, title, start, end, all_day, calendar, location, description, link)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (e.id, e.title, e.start.isoformat(), e.end.isoformat(), int(e.all_day), e.calendar,
+                 e.location, e.description, e.link))
 
     def events(self) -> list[Event]:
         rows = self.conn.execute(
-            "SELECT id, title, start, end, all_day, calendar FROM events ORDER BY start"
+            "SELECT id, title, start, end, all_day, calendar, location, description, link FROM events ORDER BY start"
         ).fetchall()
         return [Event(r[0], r[1], datetime.fromisoformat(r[2]), datetime.fromisoformat(r[3]),
-                      bool(r[4]), r[5]) for r in rows]
+                      bool(r[4]), r[5], r[6], r[7], r[8]) for r in rows]
 
     def acknowledge(self, key: str, at: datetime) -> None:
         with self.conn:

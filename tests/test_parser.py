@@ -100,3 +100,20 @@ class TimeWordTests(unittest.TestCase):
                 continue
             self.assertIsNone(parse_capture(text, NOW).due, text)
         self.assertEqual(parse_capture("buy apples tomorrow 5 of them", NOW).title, "buy apples 5 of them")
+
+
+def test_in_about_n_mins_and_word_durations():
+    from datetime import timedelta
+    c = parse_capture("half hour break with jimmy in about 3 mins", NOW)
+    assert c.due == NOW + timedelta(minutes=3) and c.title == "half hour break with jimmy"
+    assert parse_capture("call mum in half an hour", NOW).due == NOW + timedelta(minutes=30)
+    assert parse_capture("stretch in an hour", NOW).due == NOW + timedelta(hours=1)
+    assert parse_capture("check oven in 3 minutes", NOW).due == NOW + timedelta(minutes=3)
+
+
+def test_length_in_words_is_read_but_tilde_wins():
+    assert parse_capture("half hour break with jimmy", NOW).minutes == 30
+    assert parse_capture("a 45 minute run", NOW).minutes == 45
+    assert parse_capture("study for 2 hours", NOW).minutes == 120
+    assert parse_capture("check oven in 3 mins", NOW).minutes is None  # that is a time, not a length
+    assert parse_capture("long task ~20m for 3 hours", NOW).minutes is None  # the tag wins

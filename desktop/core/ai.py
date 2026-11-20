@@ -18,7 +18,7 @@ DEFAULT_MODEL = "qwen2.5:3b"
 
 SYSTEM = """You turn one casual sentence about something a person has to do into JSON.
 Reply with JSON only, with exactly these keys:
-  "title":   a short task name, imperative, no times (for example "Deliver the metal"),
+  "title":   a short task name, imperative, no times (for example "Hand in the form"),
   "minutes": whole minutes the task itself takes, not counting travel (guess 5 to 30; 5 if unsure),
   "place":   where they must go for it, as a short lowercase name, or null if nowhere,
   "event":   the number of the calendar event the sentence refers to, or null,
@@ -113,6 +113,8 @@ def understand(text: str, now: datetime, events: list, known_places: dict[str, i
         event_index = None  # an event number that doesn't exist: ignore it
     place = data.get("place")
     place = " ".join(str(place).lower().split()) if isinstance(place, str) and place.strip() else None
+    if place in ("home", "house", "kitchen", "here", "my place", "room", "my room", "work"):
+        place = None  # staying in could not be a trip
     category = str(data.get("category") or "general").lower()
     return Understanding(title, number(data.get("minutes"), 1, 480, 5), place, event_index,
                          bool(data.get("before_event")) and event_index is not None,

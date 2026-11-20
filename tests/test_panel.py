@@ -205,9 +205,13 @@ def test_http_capture_asks_then_saves(tmp_path, monkeypatch):
     h = {"X-CORE-Panel": "1"}
     try:
         code, body = _call(url + "/api/capture", "POST", h, {"text": "take the parts to the workshop"})
+        need = json.loads(body)["needs"][0]  # it asks how long first, instead of guessing
+        assert code == 200 and need["place"] == "__length__" and "How long" in need["question"]
+        code, body = _call(url + "/api/capture", "POST", h,
+                           {"text": "take the parts to the workshop", "answers": {"__length__": "10"}})
         assert code == 200 and json.loads(body)["needs"][0]["place"] == "workshop"
         code, body = _call(url + "/api/capture", "POST", h,
-                           {"text": "take the parts to the workshop", "answers": {"workshop": 12}})
+                           {"text": "take the parts to the workshop", "answers": {"__length__": "10m", "workshop": 12}})
         data = json.loads(body)
         assert code == 200 and data["needs"] == [] and "34m" in data["summary"]
         assert _call(url + "/api/capture", "POST", h, {"text": "x", "answers": {"w": "abc"}})[0] == 400
@@ -255,3 +259,88 @@ def test_sync_without_google_packages_gives_a_helpful_message(tmp_path, monkeypa
     import pytest
     with pytest.raises(RuntimeError, match="missing 'googleapiclient'"):
         panel.sync_now(Store(tmp_path / "s.db"))
+
+
+def test_calendar_endpoint_returns_events_and_tasks_in_range(tmp_path):
+    store = make_store(tmp_path, [ev("In", 60), ev("Out", 60 * 24 * 40)])
+    store.add_task("Essay", NOW + timedelta(days=2), NOW)
+    store.add_task("Later", NOW + timedelta(days=60), NOW)
+    c = panel.calendar_state(store, NOW - timedelta(days=1), NOW + timedelta(days=30))
+    assert [e["title"] for e in c["events"]] == ["In"]
+    assert [t["title"] for t in c["tasks"]] == ["Essay"]
+
+
+def test_happening_now_is_only_what_has_started(tmp_path):
+    store = make_store(tmp_path, [ev("Lecture", -10, 60), ev("Later", 30)])
+    s = panel.build_state(store, NOW)
+    assert s["now"]["title"] == "Lecture"       # under way
+    assert s["next"]["title"] == "Later"        # not started yet, so it is Next up, not Focus
+    store.add_task("Break with Jimmy", NOW - timedelta(minutes=5), NOW, estimated_minutes=30)
+    assert [panel.happening_now(store, store.events(), NOW)["title"]] == ["Lecture"]  # earliest start first
+    quiet = make_store(tmp_path / "x", [ev("Later", 30)]) if (tmp_path / "x").mkdir() is None else None
+    assert panel.happening_now(quiet, quiet.events(), NOW) is None
+    store.add_task("Tea", NOW - timedelta(minutes=2), NOW, estimated_minutes=10)
+    assert panel.happening_now(quiet, quiet.events(), NOW) is None
+
+
+def test_event_location_and_description_round_trip(tmp_path):
+    e = Event("loc", "Catchup", NOW + timedelta(minutes=30), NOW + timedelta(minutes=90), False, "primary",
+              "Wintec, Hamilton", "Bring the notes", "https://www.google.com/calendar/event?eid=x")
+    store = make_store(tmp_path, [e])
+    again = Store(tmp_path / "t.db").events()[0]
+    assert (again.location, again.description, again.link) == ("Wintec, Hamilton", "Bring the notes", e.link)
+    s = panel.build_state(store, NOW)
+    assert s["next"]["location"] == "Wintec, Hamilton" and s["events"][0]["description"] == "Bring the notes"
+    c = panel.calendar_state(store, NOW - timedelta(days=1), NOW + timedelta(days=1))
+    assert c["events"][0]["link"] == e.link and c["events"][0]["id"] == "loc"
+
+
+def test_old_event_tables_gain_the_new_columns(tmp_path):
+    import sqlite3
+    db = tmp_path / "old.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE events (id TEXT PRIMARY KEY, title TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, all_day INTEGER NOT NULL, calendar TEXT NOT NULL)")
+    c.execute("INSERT INTO events VALUES ('a','Old',?,?,0,'primary')", (NOW.isoformat(), (NOW + timedelta(hours=1)).isoformat()))
+    c.commit(); c.close()
+    assert Store(db).events()[0].location == ""
+
+
+def test_save_event_adds_and_edits(tmp_path, monkeypatch):
+    from core import gcal
+    store = make_store(tmp_path, [])
+    seen = {}
+
+    def fake_save(title, start, end, all_day=False, location="", description="", event_id=None, calendar_id="primary"):
+        seen.update(title=title, all_day=all_day, event_id=event_id, location=location)
+        return Event(event_id or "new1", title, start, end, all_day, "primary", location, description, "")
+
+    monkeypatch.setattr(gcal, "save_event", fake_save)
+    body = {"title": " Dentist ", "start": "2026-11-24T10:00:00+13:00", "end": "2026-11-24T11:00:00+13:00",
+            "location": "Hamilton"}
+    ev = panel.save_event_now(store, body)
+    assert ev.id == "new1" and store.events()[0].title == "Dentist" and seen["event_id"] is None
+    panel.save_event_now(store, {**body, "id": "new1", "title": "Dentist 2"})
+    assert [e.title for e in store.events()] == ["Dentist 2"] and seen["event_id"] == "new1"
+    day = panel.save_event_now(store, {"title": "Trip", "all_day": True, "start": "2026-11-25", "end": "2026-11-25"})
+    assert day.all_day and day.end - day.start == timedelta(days=1) and day.start.tzinfo
+    assert panel.calendar_state(store, NOW, NOW + timedelta(days=5))["events"]
+
+
+def test_save_event_rejects_bad_forms(tmp_path):
+    import pytest
+    store = make_store(tmp_path, [])
+    good = {"title": "x", "start": "2026-11-24T10:00:00+13:00", "end": "2026-11-24T11:00:00+13:00"}
+    for bad in ({**good, "title": " "}, {**good, "end": good["start"]}, {**good, "start": "nope"},
+                {**good, "start": "2026-11-24T10:00:00"}):
+        with pytest.raises(ValueError):
+            panel.save_event_now(store, bad)
+
+
+def test_old_read_only_token_triggers_new_sign_in(tmp_path, monkeypatch):
+    from core import gcal
+    tok = tmp_path / "token.json"
+    monkeypatch.setattr(gcal, "token_path", lambda: tok)
+    tok.write_text(json.dumps({"scopes": ["https://www.googleapis.com/auth/calendar.readonly"]}))
+    assert not gcal._token_has_scopes()
+    tok.write_text(json.dumps({"scopes": gcal.SCOPES}))
+    assert gcal._token_has_scopes()

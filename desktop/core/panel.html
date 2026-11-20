@@ -40,6 +40,8 @@
   #menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
   dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text);
            padding: 16px 18px; width: min(520px, 92vw); }
+  #editForm input:not([type=checkbox]), #editForm textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
+  #editForm textarea { resize: vertical; } #editForm label { font-size: 13px; color: var(--muted); }
   dialog::backdrop { background: rgba(0,0,0,.45); }
   .tasksearch { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; width: 100%; margin-top: 8px;
                 border: 1px solid var(--line); background: var(--bg); color: var(--text); }
@@ -102,6 +104,64 @@
     grid-template-areas: "needs needs" "tasks events"; }
   body[data-layout="grid"] #cardNext, body[data-layout="grid"] #runwayCard { display: none; }
 
+  /* tabs */
+  #tabs { display: flex; gap: 4px; margin-left: 14px; }
+  .tab { border: 0; background: none; color: var(--muted); padding: 6px 14px; border-radius: 8px; font-weight: 600; }
+  .tab.on { background: var(--bg); color: var(--text); }
+  /* calendar */
+  #calView { max-width: 1500px; margin: 0 auto; padding: 16px 16px 40px; }
+  #calView[hidden], #homeView[hidden] { display: none; }
+  .calbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .calbar h2 { margin: 0 8px; font-size: 20px; text-transform: none; letter-spacing: 0; color: var(--text); }
+  .calbar .spacer { flex: 1; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: var(--card); padding: 5px 12px; font-size: 13px; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .mgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background: var(--card);
+           border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .mgrid .dow { padding: 6px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+                border-bottom: 1px solid var(--line); }
+  .mday { min-height: 118px; padding: 4px 5px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+          cursor: pointer; overflow: hidden; }
+  .mday:nth-child(7n+7) { border-right: 0; }
+  .mday:hover { background: var(--bg); }
+  .mday.other { opacity: .45; }
+  .mday .num { font-size: 13px; color: var(--muted); display: inline-block; min-width: 24px; height: 24px; line-height: 24px;
+               text-align: center; border-radius: 99px; margin-bottom: 2px; }
+  .mday.today .num { background: var(--accent); color: #fff; font-weight: 600; }
+  .chip { font-size: 12px; line-height: 1.3; padding: 1px 6px; margin: 1px 0; border-radius: 5px; overflow: hidden;
+          text-overflow: ellipsis; white-space: nowrap;
+          background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); }
+  .chip.allday { background: var(--accent); color: #fff; }
+  .chip.task { background: none; border: 1px solid var(--orange); color: var(--text); }
+  .chip.task.done { opacity: .5; text-decoration: line-through; }
+  .chip .t { color: var(--muted); margin-right: 4px; }
+  .chip[data-ev], .blk[data-ev] { cursor: pointer; }
+  #evDlg a, .note a { color: var(--accent); }
+  .more { font-size: 12px; color: var(--muted); padding: 0 6px; }
+  .key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
+  .key.allday { background: var(--accent); }
+  .key.ev { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .key.tk { border: 1px solid var(--orange); }
+  .wk { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .wkhead, .wkallday { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+  .wkhead .h { padding: 6px 8px; text-align: center; font-size: 13px; color: var(--muted); border-left: 1px solid var(--line); }
+  .wkhead .h b { display: block; font-size: 20px; color: var(--text); font-weight: 500; }
+  .wkhead .h.today b { color: var(--accent); }
+  .wkallday > div { padding: 2px 3px; border-left: 1px solid var(--line); min-height: 8px; }
+  .wkscroll { max-height: calc(100vh - 360px); min-height: 320px; overflow-y: auto; }
+  .wkbody { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); position: relative; height: 1152px; }
+  .wkgutter { position: relative; }
+  .wkgutter span { position: absolute; right: 6px; font-size: 11px; color: var(--muted); transform: translateY(-50%); }
+  .wkcol { position: relative; border-left: 1px solid var(--line);
+           background-image: linear-gradient(var(--line) 1px, transparent 1px); background-size: 100% 48px; }
+  .blk { position: absolute; border-radius: 6px; padding: 2px 5px; font-size: 12px; line-height: 1.25; overflow: hidden;
+         background: color-mix(in srgb, var(--accent) 28%, var(--card)); border-left: 3px solid var(--accent); }
+  .blk.task { background: var(--card); border: 1px solid var(--orange); border-left: 3px solid var(--orange); }
+  .blk.task.done { opacity: .5; text-decoration: line-through; }
+  .blk .t { color: var(--muted); display: block; font-size: 11px; }
+  .nowline { position: absolute; left: 0; right: 0; height: 2px; background: var(--bad); z-index: 2; }
+  @media (max-width: 760px) { .mday { min-height: 70px; } .chip .t { display: none; } .tab { padding: 6px 9px; } #tabs { margin-left: 4px; } }
   @media (max-width: 760px) {
     body main { grid-template-columns: 1fr; grid-template-areas: none; }
     body main .card { grid-area: auto; }
@@ -175,6 +235,10 @@
 <header>
   <h1>CORE</h1>
   <span class="sub">control panel</span>
+  <nav id="tabs" aria-label="Sections">
+    <button class="tab on" data-tab="home" type="button">Home</button>
+    <button class="tab" data-tab="cal" type="button">Calendar</button>
+  </nav>
   <span class="spacer"></span>
   <span id="msg"></span>
   <button id="sync" class="primary">Sync now</button>
@@ -200,7 +264,7 @@
   </div>
 </div>
 </div>
-<main>
+<main id="homeView">
   <section class="card" id="cardNext">
     <h2>Next up</h2>
     <div class="nextgrid">
@@ -213,6 +277,8 @@
       <div class="nextcol right">
         <div id="nextEnds" class="muted"></div>
         <div id="nextLen" class="muted"></div>
+        <div id="nextWhere"></div>
+        <div id="nextDesc" class="muted"></div>
         <div id="nextAfter" class="muted"></div>
       </div>
     </div>
@@ -235,7 +301,7 @@
     <div class="cardhead"><h2>Tasks</h2></div>
     <form id="capture" class="addform">
       <div class="promptrow">
-        <input id="captureText" type="text" autocomplete="off" placeholder="Just type it: I have to deliver metal before my 4pm appointment  (or tags: Feed cats ~3m !leave)">
+        <input id="captureText" type="text" autocomplete="off" placeholder="Just type it: I need to hand in my form before my 4pm class  (or tags: Feed cats ~3m !leave)">
         <button id="sendBtn" class="primary" type="submit" title="Send this to CORE's AI (Enter does the same)">Send prompt</button>
       </div>
       <select id="quickPick" aria-label="Quick pick: ready-made tasks">
@@ -318,6 +384,45 @@
   </section>
 </main>
 
+<section id="calView" hidden>
+  <div class="calbar">
+    <button id="calPrev" class="small" type="button" aria-label="Previous">‹</button>
+    <button id="calToday" class="small" type="button">Today</button>
+    <button id="calNext" class="small" type="button" aria-label="Next">›</button>
+    <h2 id="calTitle"></h2>
+    <span class="spacer"></span>
+    <button id="addEv" class="small" type="button">+ Event</button>
+    <span class="seg"><button id="cvMonth" data-cv="month" type="button">Month</button><button id="cvWeek" data-cv="week" type="button">Week</button></span>
+  </div>
+  <div id="calBody"></div>
+  <div class="note" style="margin-top:8px"><span class="key allday"></span> all-day event &nbsp; <span class="key ev"></span> timed event &nbsp; <span class="key tk"></span> task due</div>
+</section>
+
+<dialog id="evDlg">
+  <div class="cardhead"><h2 id="evTitle" style="text-transform:none;letter-spacing:0;color:var(--text);font-size:18px"></h2><button class="small" id="closeEv" type="button">Close</button></div>
+  <div id="evWhen" class="muted"></div>
+  <div id="evWhere" style="margin-top:10px"></div>
+  <div id="evDesc" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+  <div id="evLink" style="margin-top:12px"></div>
+  <div style="margin-top:12px"><button class="small" id="editEv" type="button">Edit</button></div>
+</dialog>
+
+<dialog id="editDlg">
+  <div class="cardhead"><h2 id="editHead">New event</h2><button class="small" id="closeEdit" type="button">Cancel</button></div>
+  <form id="editForm" style="display:grid;gap:10px;min-width:min(420px,80vw)">
+    <input id="fTitle" placeholder="Title" maxlength="200" required>
+    <label><input id="fAll" type="checkbox"> All day</label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label>Start <input id="fStart" type="datetime-local" required></label>
+      <label>End <input id="fEnd" type="datetime-local" required></label>
+    </div>
+    <input id="fWhere" placeholder="Location (optional)" maxlength="300">
+    <textarea id="fDesc" rows="4" placeholder="Description (optional)" maxlength="2000"></textarea>
+    <div id="fErr" class="note" style="color:var(--bad)"></div>
+    <div><button id="fSave" type="submit">Save to Google Calendar</button></div>
+  </form>
+</dialog>
+
 <dialog id="schedDlg">
   <div class="cardhead"><h2>Schedule check</h2><button class="small" id="closeSched" type="button">Close</button></div>
   <div id="issues"></div>
@@ -382,22 +487,44 @@ function paintRing() {
       c.style.opacity = on ? 1 : 0;
     });
   }
-  // The inner circle, over the last 3 minutes: in the first a full circle shrinks away, in the second it draws
-  // itself again, and in the third that same circle shrinks away again. All counterclockwise.
-  // Both movements go counterclockwise.
+  startInner();
+  if (animating) requestAnimationFrame(paintRing);
+}
+// The inner circle, over the last 3 minutes: in the first a full circle shrinks away, in the second it draws
+// itself again, and in the third that same circle shrinks away again. All counterclockwise.
+// It is drawn from the exact time on every animation frame (no CSS easing), so it never lags or jumps.
+let innerRaf = 0, intro = null, introDone = false;  // intro: the sweep to its place when the page opens mid-countdown
+function paintInner() {
+  innerRaf = 0;
+  const left = ringStart ? (ringStart - Date.now()) / 60000 : Infinity;
   let pct = 0;
-  if (!animating && ringStart && left > 0 && left <= 3) pct = (left > 2 ? left - 2 : left > 1 ? 2 - left : left) * 100;
+  if (loadAnim === null && left > 0 && left <= 3) pct = (left > 2 ? left - 2 : left > 1 ? 2 - left : left) * 100;
+  // If the page opens part way through the last 3 minutes, sweep the circle to where it should be (counterclockwise,
+  // like the dots do) instead of snapping it there: from full down to a shrinking arc, or from nothing up to a drawing arc.
+  if (!introDone && pct > 0) {
+    const drawing = left > 1 && left <= 2, from = drawing ? 0 : 100;
+    if (!intro) {
+      if (Math.abs(pct - from) < 3) introDone = true;           // it began naturally, nothing to catch up on
+      else intro = {t0: performance.now(), from, ms: Math.max(300, 900 * Math.abs(pct - from) / 100)};
+    }
+    if (intro) {
+      const t = Math.min(1, (performance.now() - intro.t0) / intro.ms), e = 1 - Math.pow(1 - t, 3);  // ease out
+      pct = intro.from + (pct - intro.from) * e;
+      if (t >= 1) introDone = true;
+    }
+  }
+  const colour = left <= 5 ? "--bad" : left <= 15 ? "--orange" : "--ok";
   for (const id of RING_IDS) {
     const inner = $(id).querySelector("circle.inner");
     inner.style.stroke = `var(${colour})`;
     // second minute: drawn counterclockwise (mirrored); first and last minute: shrinks counterclockwise (not mirrored)
     inner.setAttribute("transform", left > 1 && left <= 2 ? "rotate(-90 100 100) translate(0 200) scale(1 -1)" : "rotate(-90 100 100)");
-    inner.style.transition = "stroke-dasharray 1s linear, opacity .3s";
     inner.style.strokeDasharray = `${pct.toFixed(2)} 100`;
     inner.style.opacity = pct > 0 ? 1 : 0;
   }
-  if (animating) requestAnimationFrame(paintRing);
+  if (left > 0 && left <= 3.02) innerRaf = requestAnimationFrame(paintInner);
 }
+const startInner = () => { if (!innerRaf) innerRaf = requestAnimationFrame(paintInner); };
 function drawRing(startIso) {
   ringStart = startIso ? new Date(startIso) : null;
   paintRing();
@@ -405,21 +532,35 @@ function drawRing(startIso) {
 buildRings();
 setInterval(() => { if (loadAnim === null) paintRing(); }, 1000);
 
+// Text in the Next up and Focus areas fades out and back in when it changes (instead of snapping).
+function fadeText(id, text) {
+  const el = $(id);
+  if (el.dataset.want === text) return;
+  el.dataset.want = text;
+  clearTimeout(el._fade);
+  if (el.dataset.ready !== "1") { el.dataset.ready = "1"; el.textContent = text; return; }  // first fill: no fade
+  el.style.transition = "opacity .22s ease";
+  el.style.opacity = 0;
+  el._fade = setTimeout(() => { el.textContent = text; el.style.opacity = 1; }, 230);
+}
+
 function render(s) {
   setTimeout(() => window.measureTop && window.measureTop(), 0);
   const n = s.next;
   drawRing(n ? n.start : null);
   renderTasks(s.tasks || {});
-  renderRunway(s.runway);
-  $("nextTitle").textContent = n ? n.title : "Nothing coming up";
+  renderRunway(s.runway, s.now);
+  fadeText("nextTitle", n ? n.title : "Nothing coming up");
   $("nextTitle").title = n && n.source === "task" ? "A task due soon (not a calendar event)" : "";
-  $("nextWhen").textContent = n ? fmt(n.start) : "Press Sync now if you expected events.";
-  $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "";
-  $("nextEnds").textContent = n ? `Ends ${time(n.end)}` : "";
-  $("nextLen").textContent = n ? `${human(n.minutes_long)} long · ${n.source === "task" ? "task" : "calendar event"}` : "";
-  $("nextAfter").textContent = n && n.after ? `Then: ${n.after.title} (${fmt(n.after.start)})` : "";
-  $("sNextTitle").textContent = n ? n.title : "Nothing coming up";
-  $("sNextLeft").textContent = n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "Press Sync now";
+  fadeText("nextWhen", n ? fmt(n.start) : "Press Sync now if you expected events.");
+  fadeText("nextLeft", n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "");
+  fadeText("nextEnds", n ? `Ends ${time(n.end)}` : "");
+  fadeText("nextLen", n ? `${human(n.minutes_long)} long · ${n.source === "task" ? "task" : "calendar event"}` : "");
+  fadeText("nextWhere", n && n.location ? `At: ${n.location}` : "");
+  fadeText("nextDesc", n && n.description ? n.description.replace(/\s+/g, " ").slice(0, 110) + (n.description.length > 110 ? "…" : "") : "");
+  fadeText("nextAfter", n && n.after ? `Then: ${n.after.title} (${fmt(n.after.start)})` : "");
+  fadeText("sNextTitle", n ? n.title : "Nothing coming up");
+  fadeText("sNextLeft", n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "Press Sync now");
 
   $("active").innerHTML = s.active.length ? s.active.map(a => `
     <div class="row"><div class="grow"><div class="title">${esc(a.message)}</div>
@@ -463,21 +604,35 @@ function taskRow(t, kind) {
       : `<button class="act" data-archive="${t.id}" type="button" title="Move to the archive. It is kept for 14 days.">Archive</button>`}</div>`;
 }
 
-function renderRunway(r) {
+// Focus shows only what is happening right now: an event or task that is under way. While you are getting ready
+// to leave (Departure Mode) it shows the next thing to finish before the door. Anything that hasn't started yet is
+// under Next up.
+function renderRunway(r, now) {
   if (!r) return;
-  const card = $("runwayCard");
-  card.style.borderColor = r.warning ? "#ff3b30" : r.mode === "departure" ? "#ffb300" : "";
-  $("runwayMode").textContent = r.mode === "none" ? "" : r.label + (r.anchor ? ` · ${r.anchor} at ${fmt(r.anchor_at)}` : "");
-  $("runwayTop").textContent = r.top ? `${r.top.title} [${r.top.minutes}m]`
-    : (r.mode === "departure" ? "All set, time to go" : "Nothing to do right now");
-  $("runwayWarn").textContent = r.warning || "";
-  $("tFocus").style.borderColor = r.warning ? "#ff3b30" : r.mode === "departure" ? "#ffb300" : "";
-  $("sFocusTop").textContent = $("runwayTop").textContent;
-  $("sFocusSub").textContent = r.warning || (r.door ? `Out the door by ${fmt(r.door)}` : "No departure set");
-  $("sFocusSub").className = "sub" + (r.warning ? " warn" : "");
-  $("runwayInfo").textContent = r.door
-    ? `Out the door by ${fmt(r.door)} · ${r.prep_minutes}m of prep before leaving`
-    : "Add a departure with @bus 14:30 to see your runway.";
+  const leaving = r.mode === "departure";
+  const border = r.warning ? "#ff3b30" : leaving ? "#ffb300" : "";
+  $("runwayCard").style.borderColor = border; $("tFocus").style.borderColor = border;
+  let mode = "", top, sub, info;
+  if (now) {
+    mode = now.source === "task" ? "Happening now · task" : "Happening now";
+    top = now.title;
+    sub = `until ${time(now.end)} · ${human(now.minutes_left)} left`;
+    info = `${fmt(now.start)} – ${time(now.end)}`;
+  } else if (leaving) {
+    mode = r.label + (r.anchor ? ` · ${r.anchor} at ${fmt(r.anchor_at)}` : "");
+    top = r.top ? `${r.top.title} [${r.top.minutes}m]` : "All set, time to go";
+    sub = r.warning || (r.door ? `Out the door by ${fmt(r.door)}` : "");
+    info = r.door ? `Out the door by ${fmt(r.door)} · ${r.prep_minutes}m of prep before leaving` : "";
+  } else {
+    top = "Nothing happening right now"; sub = ""; info = "";
+  }
+  fadeText("runwayMode", mode);
+  fadeText("runwayTop", top);
+  fadeText("runwayWarn", leaving && !now ? (r.warning || "") : "");
+  fadeText("runwayInfo", info);
+  fadeText("sFocusTop", top);
+  fadeText("sFocusSub", sub);
+  $("sFocusSub").className = "sub" + (leaving && !now && r.warning ? " warn" : "");
 }
 
 function renderTasks(groups) {
@@ -527,7 +682,7 @@ $("sync").onclick = async () => {
   $("sync").disabled = true; say("Syncing…");
   try { const d = await post("/api/sync"); say(`Synced ${d.synced} events`); }
   catch (e) { say(`Sync failed: ${e.message}`, true); }
-  $("sync").disabled = false; load();
+  $("sync").disabled = false; load(); if (!$("calView").hidden) loadCal();
 };
 $("active").onclick = async ev => {
   const key = ev.target.dataset && ev.target.dataset.key;
@@ -572,9 +727,13 @@ $("capture").onsubmit = async ev => {
   try {
     let body;
     if (pendingCapture) {
-      const mins = parseInt(box.value, 10);
-      if (!(mins >= 0)) throw new Error("Answer with a number of minutes, e.g. 15");
-      body = {text: pendingCapture.text, answers: {...pendingCapture.answers, [pendingCapture.place]: mins}};
+      let answer;
+      if (pendingCapture.place === "__length__") answer = box.value.trim() || "skip";  // "30", "45m", "1h" or skip
+      else {
+        answer = parseInt(box.value, 10);
+        if (!(answer >= 0)) throw new Error("Answer with a number of minutes, e.g. 15");
+      }
+      body = {text: pendingCapture.text, answers: {...pendingCapture.answers, [pendingCapture.place]: answer}};
     } else {
       body = {text: box.value};
     }
@@ -630,6 +789,178 @@ $("bulkbar").onclick = async ev => {
   load();
 };
 
+// ---- Tabs and the Calendar ----
+const pad2 = n => String(n).padStart(2, "0");
+const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const monday = d => addDays(dayStart(d), -((d.getDay() + 6) % 7));
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const hhmm = d => d.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}).replace(" ", "").toLowerCase();
+let calMode = "month", calAnchor = dayStart(new Date()), calData = {events: [], tasks: []}, calRange = null, calToken = 0;
+
+function calBounds() {
+  if (calMode === "week") { const a = monday(calAnchor); return [a, addDays(a, 7)]; }
+  const first = monday(new Date(calAnchor.getFullYear(), calAnchor.getMonth(), 1));
+  return [first, addDays(first, 42)];
+}
+async function loadCal() {
+  const [from, to] = calBounds(), token = ++calToken;
+  try {
+    const r = await fetch(`/api/calendar?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`);
+    const d = await r.json();
+    if (token !== calToken) return;           // a newer request replaced this one
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    calData = d;
+  } catch (e) { say(e.message, true); }
+  renderCal();
+}
+const evOn = (day) => calData.events.filter(e => { const s = new Date(e.start), en = new Date(e.end);
+  return s < addDays(day, 1) && en > day && !(e.all_day && en <= day); })
+  .sort((a, b) => (b.all_day - a.all_day) || (new Date(a.start) - new Date(b.start)));
+const tasksOn = day => calData.tasks.filter(t => sameDay(new Date(t.due), day));
+
+function renderCal() {
+  document.querySelectorAll("[data-cv]").forEach(b => b.classList.toggle("on", b.dataset.cv === calMode));
+  const [from] = calBounds();
+  $("calTitle").textContent = calMode === "month"
+    ? calAnchor.toLocaleDateString([], {month: "long", year: "numeric"})
+    : `${from.toLocaleDateString([], {day: "numeric", month: "short"})} – ${addDays(from, 6).toLocaleDateString([], {day: "numeric", month: "short", year: "numeric"})}`;
+  $("calBody").innerHTML = calMode === "month" ? monthHtml(from) : weekHtml(from);
+  if (calMode === "week") {
+    const sc = document.querySelector(".wkscroll");
+    if (sc && !sc.dataset.set) { sc.scrollTop = 7 * 48; sc.dataset.set = "1"; }
+  }
+}
+function monthHtml(from) {
+  const today = dayStart(new Date());
+  let h = `<div class="mgrid">` + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(n => `<div class="dow">${n}</div>`).join("");
+  for (let i = 0; i < 42; i++) {
+    const day = addDays(from, i), items = [];
+    for (const e of evOn(day)) items.push(`<div class="chip ${e.all_day ? "allday" : ""}" data-ev="${calData.events.indexOf(e)}" title="${esc(e.title)}">${e.all_day ? "" : `<span class="t">${hhmm(new Date(e.start))}</span>`}${esc(e.title)}</div>`);
+    for (const t of tasksOn(day)) items.push(`<div class="chip task ${t.done ? "done" : ""}" title="Task due ${hhmm(new Date(t.due))}">${esc(t.title)}</div>`);
+    const shown = items.slice(0, 4).join("") + (items.length > 4 ? `<div class="more">+${items.length - 4} more</div>` : "");
+    h += `<div class="mday ${day.getMonth() !== calAnchor.getMonth() ? "other" : ""} ${sameDay(day, today) ? "today" : ""}" data-day="${day.getTime()}"><span class="num">${day.getDate()}</span>${shown}</div>`;
+  }
+  return h + `</div>`;
+}
+function weekHtml(from) {
+  const today = dayStart(new Date()), days = [...Array(7)].map((_, i) => addDays(from, i));
+  let h = `<div class="wk"><div class="wkhead"><div></div>` + days.map(d =>
+    `<div class="h ${sameDay(d, today) ? "today" : ""}">${d.toLocaleDateString([], {weekday: "short"})}<b>${d.getDate()}</b></div>`).join("") + `</div>`;
+  h += `<div class="wkallday"><div></div>` + days.map(d => `<div>${evOn(d).filter(e => e.all_day).map(e =>
+    `<div class="chip allday" data-ev="${calData.events.indexOf(e)}" title="${esc(e.title)}">${esc(e.title)}</div>`).join("")}</div>`).join("") + `</div>`;
+  h += `<div class="wkscroll"><div class="wkbody"><div class="wkgutter">` +
+       [...Array(24)].map((_, i) => i ? `<span style="top:${i * 48}px">${i % 12 || 12}${i < 12 ? "am" : "pm"}</span>` : "").join("") + `</div>`;
+  for (const d of days) {
+    const blocks = [];
+    for (const e of evOn(d).filter(e => !e.all_day)) {
+      const s = Math.max(new Date(e.start), d), en = Math.min(new Date(e.end), addDays(d, 1));
+      blocks.push({s: (s - d) / 60000, e: Math.max((en - d) / 60000, (s - d) / 60000 + 20), e0: e, kind: "ev"});
+    }
+    for (const t of tasksOn(d)) { const m = (new Date(t.due) - d) / 60000; blocks.push({s: m, e: m + 24, e0: t, kind: "task"}); }
+    blocks.sort((a, b) => a.s - b.s);
+    // side by side when events overlap: group touching blocks, give each its own column
+    let cluster = [], end = -1;
+    const flush = () => { const cols = []; cluster.forEach(b => { let c = cols.findIndex(x => x <= b.s); if (c < 0) c = cols.length; cols[c] = b.e; b.c = c; });
+                          cluster.forEach(b => { b.n = cols.length; }); cluster = []; };
+    for (const b of blocks) { if (cluster.length && b.s >= end) { flush(); end = -1; } cluster.push(b); end = Math.max(end, b.e); }
+    flush();
+    h += `<div class="wkcol">` + blocks.map(b => {
+      const left = (b.c / b.n * 100).toFixed(2), width = (100 / b.n - 1).toFixed(2), top = (b.s / 60 * 48).toFixed(1), height = ((b.e - b.s) / 60 * 48 - 1).toFixed(1);
+      const title = esc(b.e0.title);
+      const when = b.kind === "ev" ? `${hhmm(new Date(b.e0.start))} – ${hhmm(new Date(b.e0.end))}` : `due ${hhmm(new Date(b.e0.due))}`;
+      const evAttr = b.kind === "ev" ? ` data-ev="${calData.events.indexOf(b.e0)}"` : "";
+      return `<div class="blk ${b.kind === "task" ? "task" + (b.e0.done ? " done" : "") : ""}"${evAttr} style="top:${top}px;height:${height}px;left:${left}%;width:${width}%" title="${title} (${when})"><span class="t">${when}</span>${title}</div>`;
+    }).join("");
+    if (sameDay(d, today)) h += `<div class="nowline" style="top:${((Date.now() - d) / 60000 / 60 * 48).toFixed(1)}px"></div>`;
+    h += `</div>`;
+  }
+  return h + `</div></div></div>`;
+}
+$("calPrev").onclick = () => { calAnchor = calMode === "month" ? new Date(calAnchor.getFullYear(), calAnchor.getMonth() - 1, 1) : addDays(calAnchor, -7); loadCal(); };
+$("calNext").onclick = () => { calAnchor = calMode === "month" ? new Date(calAnchor.getFullYear(), calAnchor.getMonth() + 1, 1) : addDays(calAnchor, 7); loadCal(); };
+$("calToday").onclick = () => { calAnchor = dayStart(new Date()); loadCal(); };
+document.querySelectorAll("[data-cv]").forEach(b => b.onclick = () => { calMode = b.dataset.cv; loadCal(); });
+let editShown = null;
+function showEvent(e) {
+  editShown = e;
+  $("evTitle").textContent = e.title;
+  $("evWhen").textContent = e.all_day ? `${new Date(e.start).toLocaleDateString([], {weekday: "long", day: "numeric", month: "long"})} · all day`
+    : `${fmt(e.start)} – ${time(e.end)}`;
+  $("evWhere").innerHTML = e.location
+    ? `<b>Where:</b> ${esc(e.location)} · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.location)}" target="_blank" rel="noopener noreferrer">Open in Maps</a>` : "";
+  $("evDesc").textContent = e.description || "";
+  $("evLink").innerHTML = e.link && /^https:\/\/(www\.)?google\.com\//.test(e.link)
+    ? `<a href="${esc(e.link)}" target="_blank" rel="noopener noreferrer">Open in Google Calendar</a>` : "";
+  $("evDlg").showModal();
+}
+$("closeEv").onclick = () => $("evDlg").close();
+
+// ---- add / edit events (saved to Google Calendar)
+let editing = null;
+const pad = n => String(n).padStart(2, "0");
+const dateIn = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dtIn = d => `${dateIn(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function fieldType() {  // all-day events use plain dates
+  const all = $("fAll").checked, was = $("fStart").type;
+  const want = all ? "date" : "datetime-local";
+  if (was === want) return;
+  for (const id of ["fStart", "fEnd"]) {
+    const el = $(id), d = el.value ? new Date(el.value.length === 10 ? el.value + "T09:00" : el.value) : null;
+    el.type = want;
+    if (d && !isNaN(d)) el.value = all ? dateIn(d) : dtIn(d);
+  }
+}
+function openEdit(e) {
+  editing = e || null;
+  $("editHead").textContent = e ? "Edit event" : "New event";
+  const base = dayStart(calAnchor), now = new Date();
+  let s = e ? new Date(e.start) : (sameDay(base, now) ? new Date(Math.ceil(now / 3600000) * 3600000) : new Date(base.getTime() + 9 * 3600000));
+  let en = e ? new Date(e.end) : new Date(s.getTime() + 3600000);
+  $("fAll").checked = !!(e && e.all_day);
+  $("fStart").type = $("fEnd").type = $("fAll").checked ? "date" : "datetime-local";
+  if (e && e.all_day) en = addDays(en, -1);  // Google's all-day end is the day after; show the last day
+  const f = d => $("fAll").checked ? dateIn(d) : dtIn(d);
+  $("fTitle").value = e ? e.title : ""; $("fStart").value = f(s); $("fEnd").value = f(en);
+  $("fWhere").value = e ? e.location || "" : ""; $("fDesc").value = e ? e.description || "" : "";
+  $("fErr").textContent = ""; $("evDlg").close(); $("editDlg").showModal();
+}
+$("fAll").onchange = fieldType;
+$("addEv").onclick = () => openEdit(null);
+$("editEv").onclick = () => openEdit(editShown);
+$("closeEdit").onclick = () => $("editDlg").close();
+$("editForm").onsubmit = async ev => {
+  ev.preventDefault();
+  const all = $("fAll").checked, toD = v => new Date(all ? v + "T00:00" : v);
+  let s = toD($("fStart").value), en = toD($("fEnd").value);
+  if (isNaN(s) || isNaN(en)) { $("fErr").textContent = "Pick a start and end."; return; }
+  if (all) en = addDays(en, 1);  // inclusive last day -> Google's exclusive end
+  $("fSave").disabled = true; $("fErr").textContent = "Saving…";
+  try {
+    await post("/api/event/save", {id: editing ? editing.id : "", title: $("fTitle").value, all_day: all,
+      start: all ? dateIn(s) : s.toISOString(), end: all ? dateIn(en) : en.toISOString(), location: $("fWhere").value, description: $("fDesc").value});
+    $("editDlg").close(); loadCal(); load();
+  } catch (err) { $("fErr").textContent = err.message; }
+  $("fSave").disabled = false;
+};
+$("calBody").onclick = ev => {
+  const chip = ev.target.closest("[data-ev]");
+  if (chip) { const e = calData.events[Number(chip.dataset.ev)]; if (e) showEvent(e); return; }
+  const cell = ev.target.closest(".mday");
+  if (cell) { calAnchor = new Date(Number(cell.dataset.day)); calMode = "week"; loadCal(); }  // click a day to see its week
+};
+
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  $("homeView").hidden = name !== "home"; $("calView").hidden = name !== "cal";
+  try { localStorage.setItem("core-tab", name); } catch (e) {}
+  if (name === "cal") loadCal();
+  window.forceSlimBar && window.forceSlimBar(name === "cal");
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+setInterval(() => { if (!$("calView").hidden) loadCal(); }, 60000);
+
 // Menu, layout choice (remembered), schedule check window, search, and the top strip shrinking on scroll.
 (() => {
   const LAYOUTS = ["single", "two", "grid"];
@@ -652,24 +983,32 @@ $("bulkbar").onclick = async ev => {
   $("taskSearch").oninput = ev => { search = ev.target.value.trim().toLowerCase(); renderTasks(lastTasks); };
   // The top strip is fixed and eases between a big and a slim size (it never changes the page layout).
   const top = $("top"), space = $("topSpace");
-  let slim = false;
-  let bigH = 0;  // the bar's height in its big state; only measured while it really is big
+  let scrolledSlim = false, forced = false, bigH = 0, slimH = 134;  // bar heights in each state
+  const isSlim = () => forced || scrolledSlim;
+  const setP = () => document.documentElement.style.setProperty("--p", isSlim() ? 1 : 0);
   window.measureTop = () => {
-    if (!slim && parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--p")) === 0) bigH = top.offsetHeight;
-    if (bigH) space.style.height = bigH + "px";
+    if (!isSlim() && parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--p")) === 0) bigH = top.offsetHeight;
+    const h = isSlim() ? slimH : bigH;
+    if (h) space.style.height = h + "px";
+  };
+  // The Calendar tab keeps the bar slim so the calendar gets the room.
+  window.forceSlimBar = on => {
+    forced = on; setP(); window.measureTop();
+    setTimeout(() => { if (isSlim()) { slimH = top.offsetHeight; window.measureTop(); } }, 400);
   };
   const onScroll = () => {
     const y = window.scrollY;
-    if (!slim && y > 60) slim = true;
-    else if (slim && y < 20) slim = false;
+    if (!scrolledSlim && y > 60) scrolledSlim = true;
+    else if (scrolledSlim && y < 20) scrolledSlim = false;
     else return;
-    document.documentElement.style.setProperty("--p", slim ? 1 : 0);
+    setP();
   };
   window.addEventListener("resize", window.measureTop);
   window.addEventListener("scroll", onScroll, {passive: true});
   window.measureTop();
 })();
 
+(() => { let t = null; try { t = localStorage.getItem("core-tab"); } catch (e) {} if (t === "cal") showTab("cal"); })();
 load();
 setInterval(load, 5000);
 </script>
