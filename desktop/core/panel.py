@@ -374,7 +374,9 @@ def setup_action(store: Store, path: str, body: dict, timetable=None) -> dict:
             found = maps.trip(store, place or "Hamilton Transport Centre")
         except maps.MapsError as exc:
             raise ValueError(str(exc)) from exc
-        return {"minutes": found[0], "mode": found[1]} if found else {"minutes": None, "mode": None}
+        where = (place or "Hamilton Transport Centre") + (", " + store.get_setting("maps_region_hint") if store.get_setting("maps_region_hint") else "")
+        return {"minutes": found[0] if found else None, "mode": found[1] if found else None,
+                "from": store.get_setting("home_address"), "to": where}
     if path == "/api/place/set":
         if not name:
             raise ValueError("Give the place a name.")

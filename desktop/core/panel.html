@@ -1065,7 +1065,7 @@ $("mClear").onclick = () => setupPost("/api/maps", {home: $("mHome").value, regi
 $("mTest").onclick = async () => {
   $("mMsg").textContent = "Testing…";
   try { const d = await post("/api/maps/test", {name: $("pName").value}); const to = $("pName").value || "the Transport Centre";
-    $("mMsg").textContent = !d.minutes ? "Google found no route to that place by bus or car. Try a fuller address in the place box above (then Test again)."
+    $("mMsg").textContent = !d.minutes ? `Google found no route by bus or car from "${d.from}" to "${d.to}". Make both full addresses, like "12 Example St, Hamilton 3216, New Zealand", and test again.`
       : `Works: about ${d.minutes} min ${d.mode === "TRANSIT" ? "by bus" : "by car (no bus route found)"} from home to ${to}.`; }
   catch (e) { $("mMsg").textContent = e.message; }
 };
