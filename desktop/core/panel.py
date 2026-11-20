@@ -67,11 +67,17 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
         for e in (issue.first, issue.second):
             flags.setdefault(e.id, set()).add(issue.kind)
 
-    nxt = rules.next_event(events + _task_events(store, now), now)
+    upcoming = events + _task_events(store, now)
+    nxt = rules.next_event(upcoming, now)
     next_info = None
     if nxt:
         left = nxt.start - now
+        later = sorted((e for e in upcoming if e is not nxt and e.start >= nxt.start and e.end > now),
+                       key=lambda e: e.start)
         next_info = {
+            "end": _iso(nxt.end),
+            "minutes_long": int((nxt.end - nxt.start).total_seconds() // 60),
+            "after": {"title": later[0].title, "start": _iso(later[0].start)} if later else None,
             "source": "task" if nxt.calendar == "task" else "calendar",
             "title": nxt.title,
             "start": _iso(nxt.start),
