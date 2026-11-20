@@ -51,16 +51,17 @@
   button:disabled { opacity: .55; cursor: default; }
 
   /* The strip that stays at the top while you scroll: big at the top of the page, smaller once you scroll */
-  #bar { display: flex; gap: 12px; padding: 4px 20px 12px; max-width: 1500px; margin: 0 auto; }
-  .tile { flex: 1 1 0; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px;
-          background: var(--bg); display: flex; align-items: center; gap: 16px; transition: padding .15s; }
+  #bar { display: flex; justify-content: center; gap: 12px; padding: 4px 20px 12px; margin: 0 auto; }
+  .tile { flex: 0 1 300px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px;
+          background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 6px; }
   .tile .lab { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
-  .tile .t { font-weight: 600; font-size: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tile .sub { font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tile .sub.warn { color: var(--bad); font-weight: 600; }
-  .tile > div { min-width: 0; }
-  .tile svg { width: 84px; height: 84px; flex: none; transition: width .15s, height .15s; }
-  body.scrolled .tile { padding: 7px 12px; gap: 10px; }
+  .tile .t { font-weight: 600; font-size: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .tile .sub { font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .tile .sub.warn { color: var(--bad); font-weight: 600; white-space: normal; }
+  .tile > div { min-width: 0; max-width: 100%; }
+  .tile svg { width: 100px; height: 100px; flex: none; }
+  /* once you scroll: a slim row */
+  body.scrolled .tile { flex-direction: row; justify-content: flex-start; text-align: left; padding: 7px 12px; gap: 10px; flex-basis: 340px; }
   body.scrolled .tile .lab { font-size: 11px; }
   body.scrolled .tile .t { font-size: 15px; }
   body.scrolled .tile .sub { font-size: 12px; }
@@ -84,7 +85,8 @@
 
   /* Two columns: Next up and Focus on the left, Tasks and Coming up on the right (wider) */
   body[data-layout="two"] main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    grid-template-areas: "next tasks" "focus tasks" "needs tasks" "events tasks"; }
+    grid-template-areas: "next tasks" "focus tasks" "needs tasks" "events tasks";
+    grid-template-rows: auto auto auto 1fr; }
   body[data-layout="two"] #eventsCard { grid-area: events; }
 
   /* Grid: Tasks big on the left, Coming up on the right */
@@ -122,7 +124,9 @@
                border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .addform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
   .addform input[type=text] { flex: 1 1 220px; }
-  #captureText { flex: 1 1 100%; padding: 11px 12px; font-size: 16px; }
+  .promptrow { flex: 1 1 100%; display: flex; gap: 8px; }
+  #captureText { flex: 1 1 auto !important; min-width: 0; padding: 11px 12px; font-size: 16px; }
+  #sendBtn { padding: 0 20px; font-size: 15px; }
   .addform input, .addform select { font: inherit; padding: 7px 10px; border-radius: 8px;
                    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .addform label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 5px; }
@@ -140,6 +144,8 @@
   .datewrap input[type=text] { width: 120px; }
   .iconbtn { padding: 6px 8px; display: flex; align-items: center; }
   .iconbtn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+  input[type=time]::-webkit-calendar-picker-indicator { display: none; }
+  #taskTime { width: 118px; }
   .hiddenpicker { position: absolute; left: 0; bottom: 0; width: 0; height: 0; opacity: 0;
                   border: 0; padding: 0; pointer-events: none; }
   #bulkbar { display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0 4px; }
@@ -224,7 +230,10 @@
       <button class="small danger" data-bulk="delete" id="bulkDelete" type="button">Delete</button>
     </div>
     <form id="capture" class="addform">
-      <input id="captureText" type="text" autocomplete="off" placeholder="Just type it: I have to deliver metal before my 4pm appointment   ·   or tags: Feed cats ~3m !leave">
+      <div class="promptrow">
+        <input id="captureText" type="text" autocomplete="off" placeholder="Just type it: I have to deliver metal before my 4pm appointment  (or tags: Feed cats ~3m !leave)">
+        <button id="sendBtn" class="primary" type="submit" title="Send this to CORE's AI (Enter does the same)">Send prompt</button>
+      </div>
       <select id="quickPick" aria-label="Quick pick: ready-made tasks">
         <option value="">Quick pick…</option>
         <optgroup id="quickRecent" label="Recent"></optgroup>
@@ -282,7 +291,6 @@
           <option value="@wintec 9am">bus to Wintec for 9am</option>
         </optgroup>
       </select>
-      <button id="sendBtn" class="primary" type="submit" title="Send this to CORE's AI (Enter does the same)">Send prompt</button>
     </form>
     <form id="addTask" class="addform">
       <input id="taskTitle" type="text" placeholder="Add a task, e.g. Chemistry essay" required>
@@ -292,7 +300,11 @@
           <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>
         <input id="datePicker" class="hiddenpicker" type="date" tabindex="-1" aria-hidden="true">
       </span>
-      <input id="taskTime" type="time" title="Due time (optional, default 5 PM)">
+      <span class="datewrap">
+        <input id="taskTime" type="time" title="Due time (optional, default 5 PM)">
+        <button id="pickTime" class="iconbtn" type="button" title="Pick a time" aria-label="Pick a time">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/></svg></button>
+      </span>
       <label><input id="taskSplit" type="checkbox"> Split into steps</label>
       <button class="primary" type="submit">Add</button>
     </form>
@@ -583,6 +595,7 @@ $("bulkbar").onclick = async ev => {
   const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   dp.min = iso(today);
   dp.max = iso(new Date(today.getFullYear() + 10, 11, 31));
+  $("pickTime").onclick = () => { try { $("taskTime").showPicker(); } catch (e) { $("taskTime").focus(); } };
   $("pickDate").onclick = () => { try { dp.showPicker(); } catch (e) { dp.focus(); dp.click(); } };
   dp.onchange = () => {
     const [y, m, d] = dp.value.split("-");
