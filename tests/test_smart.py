@@ -138,3 +138,26 @@ class LengthTests(unittest.TestCase):
             self.assertEqual(s.get_task(r.task_id).estimated_minutes, 30)
             r = smart.capture(s, "tidy my desk sometime", NOW, client=FakeClient(odd))
             self.assertEqual(s.get_task(r.task_id).estimated_minutes, 45)  # 39 rounds to 45
+
+
+class AskLengthTests(unittest.TestCase):
+    def test_asks_how_long_instead_of_guessing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            s = Store(Path(d) / "t.db")
+            odd = {"title": "Make pie", "minutes": 84, "place": None, "event": None,
+                   "before_event": False, "category": "general", "priority": 2}
+            r = smart.capture(s, "make pie in 2 min", NOW, client=FakeClient(odd), ask_length=True)
+            self.assertEqual(r.needs[0]["place"], smart.LENGTH_KEY)
+            self.assertEqual(s.tasks(), [])  # nothing saved until answered
+            r = smart.capture(s, "make pie in 2 min", NOW, {smart.LENGTH_KEY: "1h"}, client=FakeClient(odd), ask_length=True)
+            self.assertEqual(s.get_task(r.task_id).estimated_minutes, 60)
+            r = smart.capture(s, "wash car", NOW, {smart.LENGTH_KEY: "skip"}, client=FakeClient(odd), ask_length=True)
+            self.assertEqual(s.get_task(r.task_id).estimated_minutes, 5)
+            r = smart.capture(s, "half hour nap", NOW, client=FakeClient(odd), ask_length=True)  # said in the sentence
+            self.assertEqual(s.get_task(r.task_id).estimated_minutes, 30)
+
+    def test_length_answers(self):
+        self.assertEqual([smart.parse_length_answer(x) for x in ("30", "45m", "1h", "half hour", "skip", "")], [30, 45, 60, 30, 5, 5])
+        with self.assertRaises(ValueError):
+            smart.parse_length_answer("soon")

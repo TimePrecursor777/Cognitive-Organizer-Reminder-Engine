@@ -214,7 +214,7 @@ def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime
 def capture_task(store: Store, text: str, now: datetime, answers=None, client=None):
     """Add a task from one line of text (tags or plain English). See smart.capture."""
     from . import smart
-    return smart.capture(store, text, now, answers, client)
+    return smart.capture(store, text, now, answers, client, ask_length=True)
 
 
 def task_fields(body: dict) -> dict:
@@ -324,7 +324,8 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 return self._json(200, {"ok": True})
             if self.path == "/api/capture":
                 try:
-                    answers = {str(k): int(v) for k, v in (body.get("answers") or {}).items()}
+                    answers = {str(k): (v if str(k) == "__length__" else int(v))
+                               for k, v in (body.get("answers") or {}).items()}
                     result = capture_task(store, str(body.get("text", "")), _now(), answers)
                 except (TypeError, ValueError) as exc:
                     return self._json(400, {"error": str(exc)})

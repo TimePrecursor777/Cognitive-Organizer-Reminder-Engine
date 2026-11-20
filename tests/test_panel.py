@@ -205,9 +205,13 @@ def test_http_capture_asks_then_saves(tmp_path, monkeypatch):
     h = {"X-CORE-Panel": "1"}
     try:
         code, body = _call(url + "/api/capture", "POST", h, {"text": "take the parts to the workshop"})
+        need = json.loads(body)["needs"][0]  # it asks how long first, instead of guessing
+        assert code == 200 and need["place"] == "__length__" and "How long" in need["question"]
+        code, body = _call(url + "/api/capture", "POST", h,
+                           {"text": "take the parts to the workshop", "answers": {"__length__": "10"}})
         assert code == 200 and json.loads(body)["needs"][0]["place"] == "workshop"
         code, body = _call(url + "/api/capture", "POST", h,
-                           {"text": "take the parts to the workshop", "answers": {"workshop": 12}})
+                           {"text": "take the parts to the workshop", "answers": {"__length__": "10m", "workshop": 12}})
         data = json.loads(body)
         assert code == 200 and data["needs"] == [] and "34m" in data["summary"]
         assert _call(url + "/api/capture", "POST", h, {"text": "x", "answers": {"w": "abc"}})[0] == 400

@@ -113,6 +113,8 @@ def understand(text: str, now: datetime, events: list, known_places: dict[str, i
         event_index = None  # an event number that doesn't exist: ignore it
     place = data.get("place")
     place = " ".join(str(place).lower().split()) if isinstance(place, str) and place.strip() else None
+    if place in ("home", "house", "kitchen", "here", "my place", "room", "my room", "work"):
+        place = None  # staying in could not be a trip
     category = str(data.get("category") or "general").lower()
     return Understanding(title, number(data.get("minutes"), 1, 480, 5), place, event_index,
                          bool(data.get("before_event")) and event_index is not None,

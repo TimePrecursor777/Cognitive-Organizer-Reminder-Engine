@@ -693,9 +693,13 @@ $("capture").onsubmit = async ev => {
   try {
     let body;
     if (pendingCapture) {
-      const mins = parseInt(box.value, 10);
-      if (!(mins >= 0)) throw new Error("Answer with a number of minutes, e.g. 15");
-      body = {text: pendingCapture.text, answers: {...pendingCapture.answers, [pendingCapture.place]: mins}};
+      let answer;
+      if (pendingCapture.place === "__length__") answer = box.value.trim() || "skip";  // "30", "45m", "1h" or skip
+      else {
+        answer = parseInt(box.value, 10);
+        if (!(answer >= 0)) throw new Error("Answer with a number of minutes, e.g. 15");
+      }
+      body = {text: pendingCapture.text, answers: {...pendingCapture.answers, [pendingCapture.place]: answer}};
     } else {
       body = {text: box.value};
     }
