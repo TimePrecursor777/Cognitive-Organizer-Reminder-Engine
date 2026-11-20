@@ -145,6 +145,21 @@ def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime
     return task_id
 
 
+def capture_task(store: Store, text: str, now: datetime) -> tuple[int, str]:
+    """Add a task from one quick-capture line. Returns (id, a short summary)."""
+    from .parser import parse_capture
+    c = parse_capture(text, now)
+    task_id = store.add_task(c.title, c.due, now, **c.fields)
+    bits = [f"{c.fields.get('estimated_minutes', 5)}m"]
+    if c.fields.get("departure_blocker"):
+        bits.append("finish before leaving")
+    if c.fields.get("is_anchor"):
+        bits.append("anchor")
+    if c.due:
+        bits.append(f"due {c.due:%a %H:%M}")
+    return task_id, f"{c.title} ({', '.join(bits)})"
+
+
 def task_fields(body: dict) -> dict:
     """Pick the optional task fields out of a request body, ignoring anything else."""
     fields = {}
@@ -230,6 +245,12 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                     return self._json(404, {"error": "unknown reminder"})
                 store.acknowledge("done|" + key, _now())
                 return self._json(200, {"ok": True})
+            if self.path == "/api/capture":
+                try:
+                    task_id, summary = capture_task(store, str(body.get("text", "")), _now())
+                except ValueError as exc:
+                    return self._json(400, {"error": str(exc)})
+                return self._json(200, {"id": task_id, "summary": summary})
             if self.path == "/api/task/add":
                 try:
                     task_id = add_task(store, str(body.get("title", "")), str(body.get("due", "")),

@@ -116,6 +116,10 @@
       <button class="small" data-bulk="restore" type="button">Restore</button>
       <button class="small danger" data-bulk="delete" id="bulkDelete" type="button">Delete</button>
     </div>
+    <form id="capture" class="addform">
+      <input id="captureText" type="text" autocomplete="off" placeholder="Quick add: Feed cats ~3m !leave #chore   ·   @bus 14:30   ·   call bank in 20m"
+             title="~15m = how long, !leave = finish before leaving, #uni = category, @bus 14:30 = departure, in 20m / tomorrow 9am = when">
+    </form>
     <form id="addTask" class="addform">
       <input id="taskTitle" type="text" placeholder="Add a task, e.g. Chemistry essay" required>
       <span class="datewrap">
@@ -273,6 +277,14 @@ $("active").onclick = async ev => {
 };
 $("gap").onchange = load;
 
+$("capture").onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    const r = await post("/api/capture", {text: $("captureText").value});
+    $("capture").reset(); say("Added: " + r.summary);
+  } catch (e) { say(e.message, true); }
+  load();
+};
 $("addTask").onsubmit = async ev => {
   ev.preventDefault();
   const date = $("taskDate").value, time = $("taskTime").value;

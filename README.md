@@ -107,3 +107,18 @@ Daily routines create their task each day once their time has passed:
 Settings (the walk buffer is 8 minutes unless you change it):
 
     python -m core setting default_walk_buffer_minutes 10
+
+## Quick capture
+
+One typed line becomes a task, from the terminal (`python -m core capture ...`) or the box at the top of the Tasks card in the panel:
+
+| Type | Means |
+| --- | --- |
+| `~15m`, `~1h`, `~1h30m` | how long it takes (default 5 minutes) |
+| `!leave` or `!door` | must be finished before you leave home (home-only) |
+| `@bus 14:30`, `@event 4pm` | a hard departure at that time (tomorrow if it has passed) |
+| `#uni`, `#chore`, `#code`, `#hw` | category |
+| `in 20m`, `in 1h 30m`, `tomorrow 9am`, `today` | when it's due |
+| `!high`, `!low` | priority |
+
+Example: `Feed cats ~3m !leave #chore`.

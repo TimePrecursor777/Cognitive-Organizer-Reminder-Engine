@@ -7,6 +7,7 @@
     python -m core check      find events that overlap or are too close together
     python -m core panel      open the control panel in your browser
     python -m core task       add / list / done / archive / delete tasks (things not on your calendar)
+    python -m core capture    quick add with tags: Feed cats ~3m !leave #chore
     python -m core routine    add / list / delete daily routines
     python -m core setting    show or change a setting (walk buffer, etc.)
     python -m core watch      keep running: sync every 5 min and print reminders when due
@@ -131,6 +132,13 @@ def cmd_task(args):
         print(message if run() else f"No task with number {task_id}.")
 
 
+def cmd_capture(args):
+    from .panel import capture_task
+    store = Store(db_path())
+    _id, summary = capture_task(store, " ".join(args.text), _now())
+    print("Added:", summary)
+
+
 def cmd_routine(args):
     store = Store(db_path())
     if args.action == "add":
@@ -215,6 +223,9 @@ def main(argv=None):
     tk.add_argument("--location", default="anywhere", choices=["home_only", "anywhere", "on_the_go"])
     tk.add_argument("--anchor", action="store_true", help="a hard departure like a bus or appointment")
     tk.set_defaults(func=cmd_task)
+    cp = sub.add_parser("capture", help='quick add, e.g. capture Feed cats ~3m !leave #chore')
+    cp.add_argument("text", nargs="+")
+    cp.set_defaults(func=cmd_capture)
     rt = sub.add_parser("routine")
     rt.add_argument("action", choices=["add", "list", "delete"])
     rt.add_argument("arg", nargs="?", help="add: the name. delete: the routine number")
