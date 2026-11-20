@@ -65,6 +65,7 @@
           padding: calc(12px - 5px * var(--p) + (var(--r) + 6px) * (1 - var(--p)))
                    calc(16px - 4px * var(--p)) calc(12px - 5px * var(--p))
                    calc(16px - 4px * var(--p) + (var(--r) + 10px) * var(--p)); }
+  .tile.noring { padding-top: calc(12px - 5px * var(--p)); padding-left: calc(16px - 4px * var(--p)); }
   .tile > svg { position: absolute; width: var(--r); height: var(--r);
                 left: calc((50% - var(--r) / 2) * (1 - var(--p)) + 12px * var(--p));
                 top: calc(12px - 5px * var(--p)); }
@@ -133,7 +134,7 @@
   .addform input[type=text] { flex: 1 1 220px; }
   .promptrow { flex: 1 1 100%; display: flex; gap: 8px; }
   #captureText { flex: 1 1 auto !important; min-width: 0; padding: 11px 12px; font-size: 16px; }
-  #quickPick, #tagPick { flex: 1 1 160px; }
+  #quickPick, #tagPick { flex: 1 1 0; min-width: 140px; width: 0; }
   #sendBtn { padding: 0 20px; font-size: 15px; }
   .addform input, .addform select { font: inherit; padding: 7px 10px; border-radius: 8px;
                    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
@@ -194,7 +195,7 @@
     <svg id="ringS" viewBox="0 0 200 200" role="img" aria-label="Countdown ring"></svg>
     <div><div class="lab">Next up</div><div class="t" id="sNextTitle">…</div><div class="sub" id="sNextLeft"></div></div>
   </div>
-  <div class="tile" id="tFocus">
+  <div class="tile noring" id="tFocus">
     <div><div class="lab">Focus</div><div class="t" id="sFocusTop">…</div><div class="sub" id="sFocusSub"></div></div>
   </div>
 </div>
@@ -295,23 +296,6 @@
         </optgroup>
       </select>
     </form>
-    <form id="addTask" class="addform">
-      <input id="taskTitle" type="text" placeholder="Add a task, e.g. Chemistry essay" required>
-      <span class="datewrap">
-        <input id="taskDate" type="text" maxlength="10" autocomplete="off" placeholder="Due: 5/12/26" title="Type day/month/year (5/12, 5/12/26, friday, tomorrow) or use the calendar">
-        <button id="pickDate" class="iconbtn" type="button" title="Pick from a calendar" aria-label="Pick a date from a calendar">
-          <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>
-        <input id="datePicker" class="hiddenpicker" type="date" tabindex="-1" aria-hidden="true">
-      </span>
-      <span class="datewrap">
-        <input id="taskTime" type="time" title="Due time (optional, default 5 PM)">
-        <button id="pickTime" class="iconbtn" type="button" title="Pick a time" aria-label="Pick a time">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/></svg></button>
-      </span>
-      <label><input id="taskSplit" type="checkbox"> Split into steps</label>
-      <button class="primary" type="submit">Add</button>
-    </form>
-    <div class="note">Steps are spread out before the due date, and need a due date at least 3 days away.</div>
     <input id="taskSearch" class="tasksearch" type="search" placeholder="Search tasks" aria-label="Search tasks">
     <div class="listtools"><button id="selToggle" class="small" type="button">Select</button>
     <div id="bulkbar">
@@ -554,16 +538,6 @@ $("capture").onsubmit = async ev => {
   finally { $("sendBtn").disabled = false; }
   load();
 };
-$("addTask").onsubmit = async ev => {
-  ev.preventDefault();
-  const date = $("taskDate").value, time = $("taskTime").value;
-  try {
-    await post("/api/task/add", {title: $("taskTitle").value, due: date ? (time ? `${date} ${time}` : date) : "",
-                                 split: $("taskSplit").checked});
-    $("addTask").reset(); say("Task added");
-  } catch (e) { say(e.message, true); }
-  load();
-};
 $("tasks").onclick = async ev => {
   const t = ev.target, d = t.dataset || {};
   try {
@@ -602,20 +576,6 @@ $("bulkbar").onclick = async ev => {
   } catch (e) { say(e.message, true); }
   load();
 };
-
-// Calendar button: opens the browser's date picker, limited to sensible years.
-(() => {
-  const dp = $("datePicker"), today = new Date(), pad = n => String(n).padStart(2, "0");
-  const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  dp.min = iso(today);
-  dp.max = iso(new Date(today.getFullYear() + 10, 11, 31));
-  $("pickTime").onclick = () => { try { $("taskTime").showPicker(); } catch (e) { $("taskTime").focus(); } };
-  $("pickDate").onclick = () => { try { dp.showPicker(); } catch (e) { dp.focus(); dp.click(); } };
-  dp.onchange = () => {
-    const [y, m, d] = dp.value.split("-");
-    if (y) $("taskDate").value = `${Number(d)}/${Number(m)}/${y}`;
-  };
-})();
 
 // Menu, layout choice (remembered), schedule check window, search, and the top strip shrinking on scroll.
 (() => {
