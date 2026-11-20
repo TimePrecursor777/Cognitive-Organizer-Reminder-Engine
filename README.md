@@ -118,7 +118,7 @@ One typed line becomes a task, from the terminal (`python -m core capture ...`) 
 | `!leave` or `!door` | must be finished before you leave home (home-only) |
 | `@bus 14:30`, `@event 4pm` | a hard departure at that time (tomorrow if it has passed) |
 | `#uni`, `#chore`, `#code`, `#hw` | category |
-| `in 20m`, `in 1h 30m`, `tomorrow 9am`, `today` | when it's due |
+| `in 20m`, `tomorrow 9am`, `tmr`, `tonight`, `at midnight`, `friday 8pm`, `on monday` | when it's due |
 | `!high`, `!low` | priority |
 
 Example: `Feed cats ~3m !leave #chore`.

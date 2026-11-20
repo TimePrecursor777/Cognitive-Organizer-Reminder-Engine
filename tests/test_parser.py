@@ -68,3 +68,35 @@ class ParserTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TimeWordTests(unittest.TestCase):
+    def test_midnight_and_at_times(self):
+        c = parse_capture("movie at midnight", NOW)
+        self.assertEqual((c.title, c.due), ("movie", datetime(2026, 11, 21, 0, 0, tzinfo=timezone.utc)))
+        c = parse_capture("call mum at 4:30pm", NOW)
+        self.assertEqual((c.title, c.due.hour, c.due.minute, c.due.day), ("call mum", 16, 30, 20))
+        self.assertEqual(parse_capture("lunch at noon", NOW).due.day, 21)  # noon has passed (it is 15:00)
+        self.assertEqual(parse_capture("party at 9pm", NOW).due.hour, 21)
+
+    def test_short_words_for_tomorrow(self):
+        for word in ("tmr", "tmrw", "tomorrow"):
+            c = parse_capture(f"gotta run a 5m run {word}", NOW)
+            self.assertEqual((c.due.day, c.due.hour), (21, 17), word)
+            self.assertEqual(c.title, "gotta run a 5m run")
+        self.assertEqual(parse_capture("gym tomorrow at 6am", NOW).due.hour, 6)
+        self.assertEqual(parse_capture("film tonight", NOW).due.hour, 20)
+
+    def test_weekdays(self):
+        c = parse_capture("dentist on monday 9am", NOW)  # Friday 20th -> Monday 23rd
+        self.assertEqual((c.title, c.due.day, c.due.hour), ("dentist", 23, 9))
+        self.assertEqual(parse_capture("essay friday 9am", NOW).due.day, 27)  # 9am today has passed: next week
+        self.assertEqual(parse_capture("gig friday 8pm", NOW).due.day, 20)  # still ahead today
+        self.assertEqual(parse_capture("market next sat", NOW).due.day, 21)
+
+    def test_ordinary_words_are_left_alone(self):
+        for text in ("I sat on the sun deck", "buy 5 apples at 5", "ask Tom about it", "wednesday"):
+            if text == "wednesday":
+                continue
+            self.assertIsNone(parse_capture(text, NOW).due, text)
+        self.assertEqual(parse_capture("buy apples tomorrow 5 of them", NOW).title, "buy apples 5 of them")

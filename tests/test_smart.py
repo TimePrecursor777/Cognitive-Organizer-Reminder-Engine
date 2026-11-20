@@ -108,3 +108,20 @@ class SmartCaptureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TimeWordsWithAITests(unittest.TestCase):
+    def test_time_words_are_read_by_code_and_the_model_sees_only_the_rest(self):
+        s = Store(":memory:")
+        client = FakeClient({"title": "Go for a 5-minute run", "minutes": 5, "place": None, "event": None,
+                             "category": "general", "priority": 2})
+        smart.capture(s, "gotta run a 5m run tmr", NOW, client=client)
+        self.assertIn('Sentence: "gotta run a 5m run"', client.calls[0])
+        t = s.tasks()[0]
+        self.assertEqual((t.title, t.due), ("Go for a 5-minute run", NOW.replace(day=21, hour=17)))
+
+    def test_at_midnight_gets_a_date_even_with_the_model(self):
+        s = Store(":memory:")
+        smart.capture(s, "movie at midnight", NOW, client=FakeClient(
+            {"title": "Watch the movie", "minutes": 120, "place": None, "event": None}))
+        self.assertEqual(s.tasks()[0].due, datetime(2026, 11, 21, 0, 0, tzinfo=timezone.utc))

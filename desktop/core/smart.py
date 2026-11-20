@@ -64,7 +64,7 @@ def capture(store: Store, text: str, now: datetime, answers: dict | None = None,
     """Save `text` as a task. `answers` maps a place name to its one-way trip minutes."""
     text = text.strip()
     rule = parse_capture(text, now)  # raises a friendly ValueError for empty input
-    if rule.fields or rule.due:  # they used tags: no model needed
+    if rule.fields:  # they used tags (~3m, !leave, @bus ...): no model needed
         return _save_rule(store, text, now)
     if store.get_setting("ai_enabled") != "1":
         return _save_rule(store, text, now)
@@ -74,7 +74,9 @@ def capture(store: Store, text: str, now: datetime, answers: dict | None = None,
 
     events = _upcoming_events(store, now)
     try:
-        u = ai.understand(text, now, events, store.places(), client)
+        # Time words ("tmr", "at midnight", "friday 9am") were already read by code and cut
+        # out of rule.title, so the model only has to understand the rest.
+        u = ai.understand(rule.title, now, events, store.places(), client)
     except ai.AIUnavailable:
         return _save_rule(store, text, now)
 
@@ -88,7 +90,9 @@ def capture(store: Store, text: str, now: datetime, answers: dict | None = None,
 
     event = events[u.event_index - 1] if u.event_index else None
     minutes = u.minutes + (2 * trip if trip else 0)  # there and back
-    due = event.start - timedelta(minutes=store.walk_buffer_minutes()) if event and u.before_event else None
+    due = rule.due
+    if event and u.before_event:  # "before my 4pm appointment": due when you have to leave
+        due = event.start - timedelta(minutes=store.walk_buffer_minutes())
     blocker = bool(event and u.before_event)
     task_id = store.add_task(u.title, due, now, priority=u.priority, estimated_minutes=minutes,
                              category=u.category, departure_blocker=blocker,
