@@ -1,0 +1,110 @@
+import json
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "desktop"))
+
+from core import ai, runway, smart  # noqa: E402
+from core.models import Event  # noqa: E402
+from core.store import Store  # noqa: E402
+
+NOW = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
+SENTENCE = "I have to deliver metal before my 4pm appointment"
+METAL = {"title": "Deliver the metal", "minutes": 10, "place": "workshop", "event": 1,
+         "before_event": True, "category": "chore", "priority": 1}
+
+
+class FakeClient:
+    def __init__(self, reply, available=True):
+        self.reply, self._available, self.calls = reply, available, []
+
+    def available(self):
+        return self._available
+
+    def chat(self, system, user):
+        self.calls.append(user)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply if isinstance(self.reply, str) else json.dumps(self.reply)
+
+
+def store_with_meeting():
+    s = Store(":memory:")
+    s.replace_events([Event("e1", "Meeting with Josh at Wintec", NOW.replace(hour=16), NOW.replace(hour=17))])
+    return s
+
+
+class SmartCaptureTests(unittest.TestCase):
+    def test_model_sees_the_calendar_and_known_places(self):
+        s = store_with_meeting()
+        s.set_place("workshop", 15)
+        client = FakeClient(METAL)
+        smart.capture(s, SENTENCE, NOW, client=client)
+        self.assertIn("1. Meeting with Josh at Wintec (Friday 16:00)", client.calls[0])
+        self.assertIn("workshop", client.calls[0])
+        self.assertIn(SENTENCE, client.calls[0])
+
+    def test_asks_for_unknown_place_and_saves_nothing_yet(self):
+        s = store_with_meeting()
+        r = smart.capture(s, SENTENCE, NOW, client=FakeClient(METAL))
+        self.assertEqual(r.needs[0]["place"], "workshop")
+        self.assertIn("minutes", r.needs[0]["question"])
+        self.assertEqual(s.tasks(), [])
+
+    def test_answer_is_remembered_and_runway_counts_back(self):
+        s = store_with_meeting()
+        r = smart.capture(s, SENTENCE, NOW, {"workshop": 15}, client=FakeClient(METAL))
+        self.assertEqual(r.needs, [])
+        self.assertEqual(s.place_minutes("workshop"), 15)
+        task = next(t for t in s.tasks() if t.title == "Deliver the metal")
+        # 10 minutes there + 15 each way
+        self.assertEqual((task.estimated_minutes, task.departure_blocker, task.priority), (40, True, 1))
+        self.assertEqual(task.due, NOW.replace(hour=15, minute=52))  # event minus 8 min walk buffer
+        self.assertEqual(task.location_context, "on_the_go")
+        rw = runway.compute(s.tasks(), s.events(), NOW, s.walk_buffer_minutes())
+        self.assertEqual(rw.anchor.title, "Meeting with Josh at Wintec")
+        self.assertEqual(rw.prep_minutes, 40)
+        self.assertEqual(rw.cutoff, NOW.replace(hour=15, minute=12))  # leave 40 min earlier than the door
+        # asking again with the same event does not create a second anchor
+        smart.capture(s, SENTENCE, NOW, client=FakeClient(METAL))
+        self.assertEqual(len([t for t in s.tasks() if t.is_anchor]), 1)
+
+    def test_no_place_needs_no_question(self):
+        s = store_with_meeting()
+        r = smart.capture(s, "email Josh", NOW, client=FakeClient(
+            {"title": "Email Josh", "minutes": 5, "place": None, "event": None, "category": "general"}))
+        self.assertEqual((r.needs, s.tasks()[0].estimated_minutes), ([], 5))
+
+    def test_tags_skip_the_model(self):
+        s = Store(":memory:")
+        client = FakeClient(METAL)
+        smart.capture(s, "Feed cats ~3m !leave", NOW, client=client)
+        self.assertEqual(client.calls, [])
+        self.assertEqual(s.tasks()[0].estimated_minutes, 3)
+
+    def test_falls_back_to_plain_task_when_model_unavailable_or_bad(self):
+        for client in (FakeClient(METAL, available=False), FakeClient(ai.AIUnavailable("down")),
+                       FakeClient("not json"), FakeClient({"minutes": 3})):
+            s = store_with_meeting()
+            r = smart.capture(s, SENTENCE, NOW, client=client)
+            self.assertEqual((r.needs, s.tasks()[0].title), ([], SENTENCE))
+
+    def test_ai_can_be_switched_off(self):
+        s = store_with_meeting()
+        s.set_setting("ai_enabled", "0")
+        client = FakeClient(METAL)
+        smart.capture(s, SENTENCE, NOW, client=client)
+        self.assertEqual(client.calls, [])
+
+    def test_model_output_is_validated(self):
+        s = store_with_meeting()
+        wild = dict(METAL, event=7, minutes=99999, priority=9, category="x y!", place=None)
+        u = ai.understand(SENTENCE, NOW, s.events(), {}, FakeClient(wild))
+        self.assertEqual((u.event_index, u.before_event, u.minutes, u.priority, u.category),
+                         (None, False, 480, 3, "general"))
+
+
+if __name__ == "__main__":
+    unittest.main()

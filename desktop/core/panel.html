@@ -125,7 +125,7 @@
       <button class="small danger" data-bulk="delete" id="bulkDelete" type="button">Delete</button>
     </div>
     <form id="capture" class="addform">
-      <input id="captureText" type="text" autocomplete="off" placeholder="Quick add: Feed cats ~3m !leave #chore   ·   @bus 14:30   ·   call bank in 20m"
+      <input id="captureText" type="text" autocomplete="off" placeholder="Just type it: I have to deliver metal before my 4pm appointment   ·   or tags: Feed cats ~3m !leave"
              title="~15m = how long, !leave = finish before leaving, #uni = category, @bus 14:30 = departure, in 20m / tomorrow 9am = when">
     </form>
     <form id="addTask" class="addform">
@@ -299,10 +299,28 @@ $("active").onclick = async ev => {
 };
 $("gap").onchange = load;
 
+let pendingCapture = null;  // set while CORE is waiting for an answer such as a trip length
+const CAPTURE_HINT = $("captureText").placeholder;
 $("capture").onsubmit = async ev => {
   ev.preventDefault();
+  const box = $("captureText");
   try {
-    const r = await post("/api/capture", {text: $("captureText").value});
+    let body;
+    if (pendingCapture) {
+      const mins = parseInt(box.value, 10);
+      if (!(mins >= 0)) throw new Error("Answer with a number of minutes, e.g. 15");
+      body = {text: pendingCapture.text, answers: {...pendingCapture.answers, [pendingCapture.place]: mins}};
+    } else {
+      body = {text: box.value};
+    }
+    say(pendingCapture ? "Saving…" : "Thinking…");
+    const r = await post("/api/capture", body);
+    if (r.needs && r.needs.length) {
+      pendingCapture = {text: body.text, answers: body.answers || {}, place: r.needs[0].place};
+      box.value = ""; box.placeholder = r.needs[0].question; say(r.needs[0].question);
+      return;
+    }
+    pendingCapture = null; box.placeholder = CAPTURE_HINT;
     $("capture").reset(); say("Added: " + r.summary);
   } catch (e) { say(e.message, true); }
   load();

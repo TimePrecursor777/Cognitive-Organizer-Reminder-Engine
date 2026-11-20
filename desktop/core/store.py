@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS recurring_routines (
     weekdays TEXT NOT NULL DEFAULT '',
     last_generated TEXT
 );
+CREATE TABLE IF NOT EXISTS places (
+    name TEXT PRIMARY KEY,
+    minutes INTEGER NOT NULL  -- one-way trip from home
+);
 CREATE TABLE IF NOT EXISTS acknowledged (
     reminder_key TEXT PRIMARY KEY,
     at TEXT NOT NULL
@@ -46,7 +50,7 @@ CREATE TABLE IF NOT EXISTS acknowledged (
 
 
 LOCATIONS = ("home_only", "anywhere", "on_the_go")
-DEFAULT_SETTINGS = {"default_walk_buffer_minutes": "8", "wind_down_time": "21:00"}
+DEFAULT_SETTINGS = {"ai_enabled": "1", "ai_model": "qwen2.5:3b", "default_walk_buffer_minutes": "8", "wind_down_time": "21:00"}
 
 
 class Store:
@@ -239,3 +243,18 @@ class Store:
                 self.conn.execute("UPDATE recurring_routines SET last_generated = ? WHERE id = ?",
                                   (today, r.id))
         return made
+
+    # ---- places the user mentions (for trip length) ----
+
+    def set_place(self, name: str, minutes: int) -> None:
+        if minutes < 0 or minutes > 600:
+            raise ValueError("Trip minutes should be between 0 and 600.")
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO places VALUES (?, ?)", (name.strip().lower(), int(minutes)))
+
+    def place_minutes(self, name: str) -> int | None:
+        row = self.conn.execute("SELECT minutes FROM places WHERE name = ?", (name.strip().lower(),)).fetchone()
+        return row[0] if row else None
+
+    def places(self) -> dict[str, int]:
+        return dict(self.conn.execute("SELECT name, minutes FROM places ORDER BY name"))

@@ -163,19 +163,10 @@ def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime
     return task_id
 
 
-def capture_task(store: Store, text: str, now: datetime) -> tuple[int, str]:
-    """Add a task from one quick-capture line. Returns (id, a short summary)."""
-    from .parser import parse_capture
-    c = parse_capture(text, now)
-    task_id = store.add_task(c.title, c.due, now, **c.fields)
-    bits = [f"{c.fields.get('estimated_minutes', 5)}m"]
-    if c.fields.get("departure_blocker"):
-        bits.append("finish before leaving")
-    if c.fields.get("is_anchor"):
-        bits.append("anchor")
-    if c.due:
-        bits.append(f"due {c.due:%a %H:%M}")
-    return task_id, f"{c.title} ({', '.join(bits)})"
+def capture_task(store: Store, text: str, now: datetime, answers=None, client=None):
+    """Add a task from one line of text (tags or plain English). See smart.capture."""
+    from . import smart
+    return smart.capture(store, text, now, answers, client)
 
 
 def task_fields(body: dict) -> dict:
@@ -265,10 +256,12 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 return self._json(200, {"ok": True})
             if self.path == "/api/capture":
                 try:
-                    task_id, summary = capture_task(store, str(body.get("text", "")), _now())
-                except ValueError as exc:
+                    answers = {str(k): int(v) for k, v in (body.get("answers") or {}).items()}
+                    result = capture_task(store, str(body.get("text", "")), _now(), answers)
+                except (TypeError, ValueError) as exc:
                     return self._json(400, {"error": str(exc)})
-                return self._json(200, {"id": task_id, "summary": summary})
+                return self._json(200, {"id": result.task_id, "summary": result.summary,
+                                        "needs": result.needs, "ai": result.used_ai})
             if self.path == "/api/task/add":
                 try:
                     task_id = add_task(store, str(body.get("title", "")), str(body.get("due", "")),

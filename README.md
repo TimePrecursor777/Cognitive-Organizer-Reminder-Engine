@@ -133,3 +133,14 @@ Add a departure (an "anchor") like `@bus 14:30`, or put `@bus` / `!anchor` in a 
 - From the cutoff on, it switches to `DEPARTURE MODE` and shows only the `!leave` chores, shortest first. If they can't all fit before the door, it turns red: `⚠ 8m of prep left | Door in 5m`.
 
 See it in the panel's Focus card, or run `python -m core now`.
+
+## Type it the way you'd say it (local AI)
+
+You can type a normal sentence, like `I have to deliver metal before my 4pm appointment`, in the panel's capture box. A small model running on your own PC (through Ollama) works out the task, which calendar event you mean and where you're going. CORE then does the maths: it asks once how far the place is (and remembers), adds the round trip to the task, makes the event a departure, and the Focus card counts back so you leave earlier.
+
+Setup (once):
+1. Install Ollama from https://ollama.com.
+2. In a terminal: `ollama pull qwen2.5:3b` (about 2 GB).
+3. Check with `python -m core ai`.
+
+The model is unloaded from your graphics card about a minute after each use, so games aren't affected. Without Ollama, sentences are saved as plain tasks and tags (`~3m !leave @bus 14:30`) still work. Turn it off with `python -m core setting ai_enabled 0`; change the model with `python -m core setting ai_model <name>`.

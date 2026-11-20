@@ -150,8 +150,28 @@ def cmd_now(_args):
 def cmd_capture(args):
     from .panel import capture_task
     store = Store(db_path())
-    _id, summary = capture_task(store, " ".join(args.text), _now())
-    print("Added:", summary)
+    text, answers = " ".join(args.text), {}
+    while True:
+        result = capture_task(store, text, _now(), answers)
+        if not result.needs:
+            break
+        for need in result.needs:
+            reply = input(need["question"] + " ").strip()
+            if not reply.isdigit():
+                raise ValueError("Please answer with a number of minutes.")
+            answers[need["place"]] = int(reply)
+    print("Added:", result.summary)
+
+
+def cmd_ai(_args):
+    from . import smart
+    store = Store(db_path())
+    client = smart.get_client(store)
+    if client.available():
+        print(f"Local AI is ready ({client.model}). Plain sentences like \"deliver metal before my 4pm\" will work.")
+    else:
+        print(f"Local AI isn't ready. Install Ollama from https://ollama.com, then run: ollama pull {client.model}\n"
+              "Until then CORE saves plain sentences as ordinary tasks and still understands tags.")
 
 
 def cmd_routine(args):
@@ -238,6 +258,7 @@ def main(argv=None):
     tk.add_argument("--location", default="anywhere", choices=["home_only", "anywhere", "on_the_go"])
     tk.add_argument("--anchor", action="store_true", help="a hard departure like a bus or appointment")
     tk.set_defaults(func=cmd_task)
+    sub.add_parser("ai", help="check that the local AI is installed").set_defaults(func=cmd_ai)
     sub.add_parser("now", help="what to do next, and how long until you must leave").set_defaults(func=cmd_now)
     cp = sub.add_parser("capture", help='quick add, e.g. capture Feed cats ~3m !leave #chore')
     cp.add_argument("text", nargs="+")

@@ -195,3 +195,22 @@ def test_state_has_runway(tmp_path):
     r = panel.build_state(store, now)["runway"]
     assert r["mode"] == "normal" and r["prep_minutes"] == 3 and r["anchor"] == "Bus"
     assert r["label"].startswith("RUNWAY:") and r["top"]["title"] == "Feed cats"
+
+
+def test_http_capture_asks_then_saves(tmp_path, monkeypatch):
+    from core import smart
+    from test_smart import FakeClient, METAL
+    monkeypatch.setattr(smart, "get_client", lambda store: FakeClient(dict(METAL, event=None, before_event=False)))
+    server, url = _serve(tmp_path, None)
+    h = {"X-CORE-Panel": "1"}
+    try:
+        code, body = _call(url + "/api/capture", "POST", h, {"text": "take the parts to the workshop"})
+        assert code == 200 and json.loads(body)["needs"][0]["place"] == "workshop"
+        code, body = _call(url + "/api/capture", "POST", h,
+                           {"text": "take the parts to the workshop", "answers": {"workshop": 12}})
+        data = json.loads(body)
+        assert code == 200 and data["needs"] == [] and "34m" in data["summary"]
+        assert _call(url + "/api/capture", "POST", h, {"text": "x", "answers": {"w": "abc"}})[0] == 400
+    finally:
+        server.shutdown()
+        server.server_close()
