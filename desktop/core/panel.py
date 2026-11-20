@@ -6,6 +6,7 @@ It only listens on 127.0.0.1, so nothing outside this computer can reach it.
 The same server will later talk to the ESP32 desk device.
 """
 import json
+import sys
 import threading
 import webbrowser
 from datetime import datetime, timedelta
@@ -15,6 +16,7 @@ from pathlib import Path
 from . import rules, schedule, tasks
 from . import runway as runway_mod
 from .config import db_path
+from .models import Event
 from .store import Store
 
 DEFAULT_PORT = 8765
@@ -48,6 +50,13 @@ def active_reminders(store: Store, now: datetime) -> list[rules.Reminder]:
     return sorted(out, key=lambda r: r.event.start)
 
 
+def _task_events(store: Store, now: datetime, within: timedelta = timedelta(hours=24)) -> list[Event]:
+    """Tasks due in the next day, shaped like calendar events so "Next up" can count down to them."""
+    return [Event(f"task-{t.id}", t.title, t.due, t.due + timedelta(minutes=max(t.estimated_minutes, 1)),
+                  False, "task")
+            for t in store.tasks() if t.due and now < t.due <= now + within and not t.parent_id]
+
+
 def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_GAP) -> dict:
     store.generate_routine_tasks(now)  # today's routine chores appear on first look
     events = store.events()
@@ -57,11 +66,12 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
         for e in (issue.first, issue.second):
             flags.setdefault(e.id, set()).add(issue.kind)
 
-    nxt = rules.next_event(events, now)
+    nxt = rules.next_event(events + _task_events(store, now), now)
     next_info = None
     if nxt:
         left = nxt.start - now
         next_info = {
+            "source": "task" if nxt.calendar == "task" else "calendar",
             "title": nxt.title,
             "start": _iso(nxt.start),
             "minutes_left": int(left.total_seconds() // 60),
@@ -187,7 +197,13 @@ def task_fields(body: dict) -> dict:
 
 
 def sync_now(store: Store) -> int:
-    from .gcal import fetch_events
+    try:
+        from .gcal import fetch_events
+    except ModuleNotFoundError as exc:  # usually: CORE was started with the wrong Python
+        raise RuntimeError(
+            f"CORE is running with a Python that is missing '{exc.name}' ({sys.executable}). "
+            "Start it with the Python from your .venv-core, or run: pip install -r desktop/requirements.txt"
+        ) from exc
     events = fetch_events()
     store.replace_events(events)
     return len(events)

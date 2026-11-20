@@ -224,8 +224,9 @@ function render(s) {
   renderTasks(s.tasks || {});
   renderRunway(s.runway);
   $("nextTitle").textContent = n ? n.title : "Nothing coming up";
+  $("nextTitle").title = n && n.source === "task" ? "A task due soon (not a calendar event)" : "";
   $("nextWhen").textContent = n ? fmt(n.start) : "Press Sync now if you expected events.";
-  $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` : "";
+  $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "";
 
   $("active").innerHTML = s.active.length ? s.active.map(a => `
     <div class="row"><div class="grow"><div class="title">${esc(a.message)}</div>
@@ -267,7 +268,7 @@ function renderRunway(r) {
   if (!r) return;
   const card = $("runwayCard");
   card.style.borderColor = r.warning ? "#ff3b30" : r.mode === "departure" ? "#ffb300" : "";
-  $("runwayMode").textContent = r.label + (r.anchor ? ` · ${r.anchor} at ${fmt(r.anchor_at)}` : "");
+  $("runwayMode").textContent = r.mode === "none" ? "" : r.label + (r.anchor ? ` · ${r.anchor} at ${fmt(r.anchor_at)}` : "");
   $("runwayTop").textContent = r.top ? `${r.top.title} [${r.top.minutes}m]`
     : (r.mode === "departure" ? "All set, time to go" : "Nothing to do right now");
   $("runwayWarn").textContent = r.warning || "";
