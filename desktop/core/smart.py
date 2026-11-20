@@ -54,10 +54,12 @@ def _bus_anchor(store: Store, c, now: datetime, timetable) -> Result | None:
         return Result(task_id, f"{c.title} at {c.due.astimezone():%H:%M} (no direct bus found in time, "
                                "so the time you typed is used; is the timetable loaded and your home stop set?)")
     j = t.journey
-    title = f"Bus {j.route} to {where}"
-    task_id = store.add_task(title, j.leaves, now, estimated_minutes=0, is_anchor=True)
-    return Result(task_id, f"{title}: leaves your stop {j.leaves.astimezone():%H:%M}, gets off "
-                           f"{j.arrives.astimezone():%H:%M}, at {where} {t.destination_at.astimezone():%H:%M} "
+    cushion = timedelta(minutes=store.bus_cushion_minutes())
+    at_stop = j.leaves - cushion  # you want to be standing at the stop by now, so you don't miss it
+    title = f"Bus {j.route} to {where} ({j.leaves:%H:%M})"
+    task_id = store.add_task(title, at_stop, now, estimated_minutes=0, is_anchor=True)
+    return Result(task_id, f"{title}: be at your stop by {at_stop:%H:%M}, bus leaves {j.leaves:%H:%M}, "
+                           f"gets off {j.arrives:%H:%M}, at {where} {t.destination_at:%H:%M} "
                            f"(you asked for {c.due.astimezone():%H:%M}; scheduled times)")
 
 

@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS acknowledged (
 
 
 LOCATIONS = ("home_only", "anywhere", "on_the_go")
-DEFAULT_SETTINGS = {"ai_enabled": "1", "ai_model": "qwen2.5:3b", "ai_keep_alive": "5m", "default_walk_buffer_minutes": "8", "wind_down_time": "21:00"}
+DEFAULT_SETTINGS = {"bus_stop_cushion_minutes": "5", "ai_enabled": "1", "ai_model": "qwen2.5:3b", "ai_keep_alive": "5m", "default_walk_buffer_minutes": "8", "wind_down_time": "21:00"}
 
 
 class Store:
@@ -190,6 +190,13 @@ class Store:
             return max(0, int(self.get_setting("default_walk_buffer_minutes")))
         except (TypeError, ValueError):
             return 8
+
+    def bus_cushion_minutes(self) -> int:
+        """How long before the bus is due you want to already be standing at the stop."""
+        try:
+            return max(0, int(self.get_setting("bus_stop_cushion_minutes")))
+        except (TypeError, ValueError):
+            return 5
 
     # ---- recurring routines ----
 

@@ -38,8 +38,17 @@ class TripTests(unittest.TestCase):
     def test_typed_wintec_anchor_becomes_the_bus_departure(self):
         r = smart.capture(self.store, "@wintec 8:30", FRI(7, 0), timetable=self.tt)
         task = self.store.get_task(r.task_id)
-        self.assertEqual((task.title, task.is_anchor, task.due), ("Bus 26 to Wintec", True, FRI(8, 0)))
-        self.assertIn("you asked for", r.summary)
+        # bus leaves 08:00; 5 minute cushion by default means be at the stop by 07:55
+        self.assertEqual((task.title, task.is_anchor, task.due), ("Bus 26 to Wintec (08:00)", True, FRI(7, 55)))
+        self.assertIn("be at your stop by 07:55", r.summary)
+
+    def test_stop_cushion_is_a_setting(self):
+        self.store.set_setting("bus_stop_cushion_minutes", "10")
+        r = smart.capture(self.store, "@wintec 8:30", FRI(7, 0), timetable=self.tt)
+        self.assertEqual(self.store.get_task(r.task_id).due, FRI(7, 50))
+        self.store.set_setting("bus_stop_cushion_minutes", "0")
+        r = smart.capture(self.store, "@wintec 8:30", FRI(7, 0), timetable=self.tt)
+        self.assertEqual(self.store.get_task(r.task_id).due, FRI(8, 0))
 
     def test_typed_anchor_with_no_bus_keeps_the_time_and_says_so(self):
         r = smart.capture(self.store, "@wintec 7:30", FRI(7, 0), timetable=self.tt)
@@ -57,7 +66,7 @@ class TripTests(unittest.TestCase):
         smart.capture(self.store, "@wintec 8:30", FRI(7, 0), timetable=self.tt)
         self.store.add_task("Pack bag", None, FRI(7, 0), estimated_minutes=10, departure_blocker=True)
         rw = runway.compute(self.store.tasks(), [], FRI(7, 0), self.store.walk_buffer_minutes())
-        self.assertEqual((rw.door, rw.cutoff), (FRI(7, 52), FRI(7, 42)))  # bus 08:00 - 8 walk - 10 prep
+        self.assertEqual((rw.door, rw.cutoff), (FRI(7, 47), FRI(7, 37)))  # bus 08:00 - 5 cushion - 8 walk, then 10 prep
 
 
 if __name__ == "__main__":
