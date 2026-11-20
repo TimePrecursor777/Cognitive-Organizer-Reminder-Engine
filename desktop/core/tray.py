@@ -2,16 +2,18 @@
 
     python -m core tray
 
-It shows a ring icon by the clock (it empties as your next event gets close), pops up
-Windows notifications for reminders, keeps your calendar synced, and serves the control
-panel. Click the icon to open the panel; right-click for the menu.
+It shows a ring icon by the clock (it empties as your next event gets close, and turns
+amber then red in Departure Mode), pops up Windows notifications for reminders and for
+the Departure Runway, keeps your calendar synced, and serves the control panel. Hover the
+icon to see the one task to do now and when to leave. Click it to open the panel;
+right-click for the menu.
 """
 import threading
 import time
 import webbrowser
 from datetime import datetime, timedelta
 
-from . import notifier, panel, rules
+from . import notifier, panel, rules, runway
 from .config import db_path
 from .models import Reminder
 from .store import Store
@@ -44,13 +46,37 @@ def make_icon_image(fraction: float = 1.0, colour=GREEN, size: int = 64):
     return img
 
 
+def _human(minutes: int) -> str:
+    return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60} min"
+
+
 def tooltip(store: Store, now: datetime) -> str:
-    ev = rules.next_event(store.events(), now)
-    if not ev:
-        return "CORE: nothing coming up"
-    minutes = int((ev.start - now).total_seconds() // 60)
-    when = f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60} min"
-    return f"CORE: {ev.title} in {when}"[:127]  # Windows limits tooltips to 127 characters
+    """One line you can read by hovering: the task to do now, plus what is coming."""
+    r = runway.compute(store.tasks(), store.events(), now, store.walk_buffer_minutes())
+    top = f"{r.top.title} [{r.top.estimated_minutes}m]" if r.top else None
+    if r.mode == "departure":
+        text = r.warning or f"DEPARTURE: door in {max(r.to_door_minutes, 0)}m"
+        text = f"{text} | {top}" if top else f"{text} | all set"
+    elif r.mode == "normal":
+        text = f"{top or 'Nothing to do'} | leave by {r.door:%H:%M} ({r.runway_minutes}m runway)"
+    else:
+        ev = rules.next_event(store.events(), now)
+        parts = [top] if top else []
+        if ev:
+            parts.append(f"{ev.title} in {_human(int((ev.start - now).total_seconds() // 60))}")
+        text = " | ".join(parts) or "nothing coming up"
+    return f"CORE: {text}"[:127]  # Windows limits tooltips to 127 characters
+
+
+def icon_state(store: Store, now: datetime) -> tuple[float, tuple[int, int, int]]:
+    """How full the ring is and its colour. Departure Mode is amber, and red when time is short."""
+    r = runway.compute(store.tasks(), store.events(), now, store.walk_buffer_minutes())
+    if r.mode == "departure":
+        return max(0.0, min(1.0, max(r.to_door_minutes, 0) / 30)), RED if r.deficit_minutes else AMBER
+    nxt = rules.next_event(store.events(), now)
+    if nxt:
+        return rules.countdown_fraction(nxt, now), ring_colour(int((nxt.start - now).total_seconds() // 60))
+    return 0.0, GREY
 
 
 def _now() -> datetime:
@@ -85,6 +111,16 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
         except Exception as exc:
             icon.notify(f"Sync failed: {exc}", "CORE")
 
+    def done_top(*_):
+        store = Store(db_path())
+        now = _now()
+        top = runway.compute(store.tasks(), store.events(), now, store.walk_buffer_minutes()).top
+        if top:
+            store.set_task_done(top.id, True, now)
+            icon.notify(f"Done: {top.title}", "CORE")
+        else:
+            icon.notify("Nothing to mark done.", "CORE")
+
     def quit_app(*_):
         stop.set()
         icon.stop()
@@ -93,6 +129,7 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
         "CORE", make_icon_image(), "CORE",
         menu=pystray.Menu(
             pystray.MenuItem("Open panel", open_panel, default=True),
+            pystray.MenuItem("Mark top task done", done_top),
             pystray.MenuItem("Sync now", sync_now),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit CORE", quit_app),
@@ -113,14 +150,12 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
                 except Exception as exc:
                     print(f"Sync failed ({exc}); using saved events.")
                 state["sync"] = now
+            store.generate_routine_tasks(now)
             notifier.fire_due(store, last_check, now, notify)
+            notifier.fire_runway(store, now, lambda text: icon.notify(text, "CORE: time to get moving"))
             last_check = now
-            nxt = rules.next_event(store.events(), now)
-            if nxt:
-                left = int((nxt.start - now).total_seconds() // 60)
-                icon.icon = make_icon_image(rules.countdown_fraction(nxt, now), ring_colour(left))
-            else:
-                icon.icon = make_icon_image(0.0, GREY)
+            fraction, colour = icon_state(store, now)
+            icon.icon = make_icon_image(fraction, colour)
             icon.title = tooltip(store, now)
             stop.wait(20)
 

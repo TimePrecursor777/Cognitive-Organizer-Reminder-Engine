@@ -93,3 +93,43 @@ def test_fire_due_includes_task_reminders(tmp_path):
     assert [r.message for r in got] == ["Essay: 1 day left"]
     notifier.fire_due(store, at_9 - timedelta(minutes=1), at_9, got.append)
     assert len(got) == 1
+
+
+def runway_store(tmp_path, bus_in=60, chore_minutes=10):
+    store = Store(tmp_path / f"r{bus_in}.db")
+    store.add_task("Bus 3 to Wintec (09:59)", NOW + timedelta(minutes=bus_in), NOW, is_anchor=True,
+                   estimated_minutes=0)
+    store.add_task("Pack bag", None, NOW, estimated_minutes=chore_minutes, departure_blocker=True)
+    return store
+
+
+def test_tooltip_shows_task_and_leave_time(tmp_path):
+    text = tray.tooltip(runway_store(tmp_path), NOW)  # door 09:52, cutoff 09:42 -> 42 min of runway
+    assert text == "CORE: Pack bag [10m] | leave by 09:52 (42m runway)"
+
+
+def test_tooltip_and_icon_in_departure_mode(tmp_path):
+    store = runway_store(tmp_path, bus_in=15)  # door in 7 min, 10 min of prep: 3 min short
+    assert tray.tooltip(store, NOW) == "CORE: \u26a0 3m of prep left | Door in 7m | Pack bag [10m]"
+    assert tray.icon_state(store, NOW)[1] == tray.RED
+    ok = runway_store(tmp_path, bus_in=18)  # door in 10 min, 10 min of prep: just fits
+    assert tray.tooltip(ok, NOW).startswith("CORE: DEPARTURE: door in 10m | Pack bag")
+    assert tray.icon_state(ok, NOW)[1] == tray.AMBER
+
+
+def test_runway_alerts_fire_once_each(tmp_path):
+    store = runway_store(tmp_path, bus_in=15)
+    got = []
+    first = notifier.fire_runway(store, NOW, got.append)
+    assert len(first) == 2 and first[0].startswith("Departure Mode. Next: Pack bag [10m].")
+    assert first[1].startswith("\u26a0 3m of prep left")
+    assert notifier.fire_runway(store, NOW + timedelta(minutes=1), got.append) == []
+    later = notifier.fire_runway(store, NOW + timedelta(minutes=8), got.append)  # past the door
+    assert len(later) == 1 and later[0].startswith("Time to go:")
+
+
+def test_runway_alerts_quiet_before_cutoff_and_after_long_gap(tmp_path):
+    assert notifier.fire_runway(runway_store(tmp_path, bus_in=90), NOW, lambda t: None) == []
+    store = runway_store(tmp_path, bus_in=15)
+    store.set_task_done(2, True, NOW)  # chore done: nothing left to prepare, still time to go later
+    assert notifier.fire_runway(store, NOW + timedelta(minutes=14), lambda t: None)[-1].startswith("Time to go")

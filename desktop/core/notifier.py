@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 from typing import Callable
 
-from . import rules, tasks
+from . import rules, runway, tasks
 from .models import Reminder
 from .store import Store
 
@@ -25,3 +25,37 @@ def fire_due(store: Store, since: datetime, now: datetime,
         notify(reminder)
         fired.append(reminder)
     return fired
+
+
+def fire_runway(store: Store, now: datetime, notify: Callable[[str], None],
+                max_age: timedelta = MAX_AGE) -> list[str]:
+    """Pop-up messages for the Departure Runway, each shown once per departure:
+
+    - Departure Mode begins (time to start the get-ready chores),
+    - the red warning when the chores no longer fit before the door,
+    - time to walk out the door.
+    """
+    r = runway.compute(store.tasks(), store.events(), now, store.walk_buffer_minutes())
+    if r.mode != "departure" or r.anchor is None:
+        return []
+    base = r.anchor.at.isoformat()
+    sent = []
+
+    def once(key: str, text: str, due_at: datetime) -> None:
+        if now - due_at > max_age:  # e.g. the PC was off: don't announce something long past
+            return
+        full = f"runway:{key}:{base}"
+        if store.is_acknowledged(full):
+            return
+        store.acknowledge(full, now)
+        notify(text)
+        sent.append(text)
+
+    top = r.top
+    chores = f"Next: {top.title} [{top.estimated_minutes}m]." if top else "Nothing left to prepare."
+    once("start", f"Departure Mode. {chores} Out the door in {max(r.to_door_minutes, 0)}m.", r.cutoff)
+    if r.warning:
+        once("deficit", r.warning, now)
+    if now >= r.door:
+        once("go", f"Time to go: {r.anchor.title} leaves at {r.anchor.at:%H:%M}.", r.door)
+    return sent
