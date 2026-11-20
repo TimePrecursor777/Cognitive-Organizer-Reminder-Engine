@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS places (
     name TEXT PRIMARY KEY,
     minutes INTEGER NOT NULL  -- one-way trip from home
 );
+CREATE TABLE IF NOT EXISTS destinations (
+    name TEXT PRIMARY KEY,
+    stop_id TEXT NOT NULL,       -- the bus stop you get off at
+    walk_minutes INTEGER NOT NULL  -- walk from that stop to the door
+);
 CREATE TABLE IF NOT EXISTS acknowledged (
     reminder_key TEXT PRIMARY KEY,
     at TEXT NOT NULL
@@ -258,3 +263,17 @@ class Store:
 
     def places(self) -> dict[str, int]:
         return dict(self.conn.execute("SELECT name, minutes FROM places ORDER BY name"))
+
+    # ---- destinations you reach by bus (name -> stop to get off at, walk after) ----
+
+    def set_destination(self, name: str, stop_id: str, walk_minutes: int) -> None:
+        if not 0 <= walk_minutes <= 120:
+            raise ValueError("Walk minutes should be between 0 and 120.")
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO destinations VALUES (?, ?, ?)",
+                              (name.strip().lower(), stop_id, int(walk_minutes)))
+
+    def get_destination(self, name: str) -> tuple[str, int] | None:
+        row = self.conn.execute("SELECT stop_id, walk_minutes FROM destinations WHERE name = ?",
+                                (name.strip().lower(),)).fetchone()
+        return (row[0], row[1]) if row else None

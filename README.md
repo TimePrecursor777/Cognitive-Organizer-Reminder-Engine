@@ -155,3 +155,12 @@ Waikato Regional Council publishes BUSIT's timetable as a public GTFS file. It h
     python -m core bus plan 2601 --to 8494 --arrive-by 9:00
 
 `bus plan` finds the latest single bus that still gets you there by the time you give. Changes between buses aren't planned yet. If you downloaded the zip yourself, run `python -m core bus update path\to\busit-nz-public.zip`. Times are read as New Zealand time, so run it on a PC set to NZ time.
+
+### "Be at Wintec by 9": bus-aware departures
+
+Tell CORE once which stop is yours and where you get off (stop numbers come from `bus stops`):
+
+    python -m core bus home 14001147
+    python -m core bus dest wintec 14002124 --walk 10
+
+Then `@wintec 9am` (or `Class @wintec 9am`) finds the bus from your stop that gets you to the door by 9, and makes *that bus* the departure. The Runway then counts back from it: walk to the stop, then your `!leave` chores. If no direct bus fits, it keeps the time you typed and says so.

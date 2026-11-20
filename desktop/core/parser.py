@@ -39,6 +39,7 @@ class Capture:
     title: str
     due: datetime | None = None
     fields: dict = field(default_factory=dict)  # ready for Store.add_task(**fields)
+    anchor_word: str | None = None  # the word after @, e.g. "bus" or "wintec"
 
 
 def _clock(hour: str, minute: str | None, ampm: str | None) -> tuple[int, int]:
@@ -153,4 +154,4 @@ def parse_capture(text: str, now: datetime) -> Capture:
         title = anchor_word.capitalize()
     if not title:
         raise ValueError("Add a title too, for example: Feed cats ~3m !leave")
-    return Capture(title, due, fields)
+    return Capture(title, due, fields, anchor_word)

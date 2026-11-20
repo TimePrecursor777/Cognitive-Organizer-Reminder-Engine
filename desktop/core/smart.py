@@ -39,8 +39,33 @@ def _summary(title: str, minutes: int, blocker: bool, due: datetime | None, note
     return f"{title} ({', '.join(bits)}){note}"
 
 
-def _save_rule(store: Store, text: str, now: datetime) -> Result:
+def _bus_anchor(store: Store, c, now: datetime, timetable) -> Result | None:
+    """`@wintec 9am`: replace the typed time with the bus you must catch to be there by then."""
+    from . import trip
+    if not (c.fields.get("is_anchor") and c.anchor_word and c.due):
+        return None
+    if store.get_destination(c.anchor_word) is None:
+        return None
+    t = trip.plan_to_destination(store, c.anchor_word, c.due, now, timetable)
+    where = c.anchor_word.capitalize()
+    if t is None:
+        # keep the typed time as the departure and say why we couldn't find a bus
+        task_id = store.add_task(c.title, c.due, now, estimated_minutes=0, is_anchor=True)
+        return Result(task_id, f"{c.title} at {c.due.astimezone():%H:%M} (no direct bus found in time, "
+                               "so the time you typed is used; is the timetable loaded and your home stop set?)")
+    j = t.journey
+    title = f"Bus {j.route} to {where}"
+    task_id = store.add_task(title, j.leaves, now, estimated_minutes=0, is_anchor=True)
+    return Result(task_id, f"{title}: leaves your stop {j.leaves.astimezone():%H:%M}, gets off "
+                           f"{j.arrives.astimezone():%H:%M}, at {where} {t.destination_at.astimezone():%H:%M} "
+                           f"(you asked for {c.due.astimezone():%H:%M}; scheduled times)")
+
+
+def _save_rule(store: Store, text: str, now: datetime, timetable=None) -> Result:
     c = parse_capture(text, now)
+    bus = _bus_anchor(store, c, now, timetable)
+    if bus:
+        return bus
     task_id = store.add_task(c.title, c.due, now, **c.fields)
     return Result(task_id, _summary(c.title, c.fields.get("estimated_minutes", 5),
                                     c.fields.get("departure_blocker", False), c.due))
@@ -60,12 +85,13 @@ def warm_up(store: Store) -> None:
     threading.Thread(target=client.warm, daemon=True).start()
 
 
-def capture(store: Store, text: str, now: datetime, answers: dict | None = None, client=None) -> Result:
+def capture(store: Store, text: str, now: datetime, answers: dict | None = None, client=None,
+            timetable=None) -> Result:
     """Save `text` as a task. `answers` maps a place name to its one-way trip minutes."""
     text = text.strip()
     rule = parse_capture(text, now)  # raises a friendly ValueError for empty input
     if rule.fields:  # they used tags (~3m, !leave, @bus ...): no model needed
-        return _save_rule(store, text, now)
+        return _save_rule(store, text, now, timetable)
     if store.get_setting("ai_enabled") != "1":
         return _save_rule(store, text, now)
     client = client or get_client(store)

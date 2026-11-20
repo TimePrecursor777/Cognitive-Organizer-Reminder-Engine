@@ -201,6 +201,23 @@ def cmd_bus(args):
                 counts = gtfs.import_zip(dest, gtfs_path())
         print(f"Loaded {counts['stops']} stops, {counts['routes']} routes and {counts['trips']} trips.")
         return
+    if args.action == "home":
+        store = Store(db_path())
+        tt = _timetable()
+        sid, name = _resolve_stop(tt, args.arg or "")
+        store.set_setting("home_stop", sid)
+        print(f"Home bus stop set to: {name} ({sid}).")
+        return
+    if args.action == "dest":
+        if not (args.arg and args.name):
+            raise ValueError("Use: bus dest <name> <stop> --walk 10   (for example: bus dest wintec 2124 --walk 10)")
+        store = Store(db_path())
+        tt = _timetable()
+        sid, stop_name = _resolve_stop(tt, args.name)
+        store.set_destination(args.arg, sid, args.walk)
+        print(f"'{args.arg.lower()}': get off at {stop_name}, then a {args.walk} minute walk. "
+              f"Now `@{args.arg.lower()} 9am` finds your bus.")
+        return
     tt = _timetable()
     now = _now()
     if args.action == "stops":
@@ -330,9 +347,11 @@ def main(argv=None):
     tk.add_argument("--location", default="anywhere", choices=["home_only", "anywhere", "on_the_go"])
     tk.add_argument("--anchor", action="store_true", help="a hard departure like a bus or appointment")
     tk.set_defaults(func=cmd_task)
-    bs = sub.add_parser("bus", help="bus timetable: update | stops | next | plan")
-    bs.add_argument("action", choices=["update", "stops", "next", "plan"])
+    bs = sub.add_parser("bus", help="bus timetable: update | stops | next | plan | home | dest")
+    bs.add_argument("action", choices=["update", "stops", "next", "plan", "home", "dest"])
     bs.add_argument("arg", nargs="?", help="update: a downloaded timetable zip (optional). stops: words. next / plan: the stop")
+    bs.add_argument("name", nargs="?", help="dest: the stop you get off at")
+    bs.add_argument("--walk", type=int, default=10, help="dest: minutes to walk from that stop to the door")
     bs.add_argument("--to", help="plan: where you are going (a stop)")
     bs.add_argument("--arrive-by", help="plan: HH:MM you must arrive by")
     bs.add_argument("--route", help="next: only this route, e.g. 21")
