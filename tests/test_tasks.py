@@ -205,3 +205,14 @@ def test_old_database_without_archive_column_is_upgraded(tmp_path):
     (t,) = s.tasks()
     assert t.title == "Old task" and t.archived is False
     assert s.set_task_archived(t.id, True, NOW) and s.tasks() == []
+
+
+def test_archived_tasks_are_purged_after_14_days(tmp_path):
+    from datetime import timedelta
+    s = Store(tmp_path / "t.db")
+    old, fresh, live = s.add_task("Old", None, NOW), s.add_task("Fresh", None, NOW), s.add_task("Live", None, NOW)
+    s.set_task_archived(old, True, NOW - timedelta(days=15))
+    s.set_task_archived(fresh, True, NOW - timedelta(days=3))
+    assert s.purge_archived(NOW) == 1
+    assert {t.title for t in s.tasks(True, True)} == {"Fresh", "Live"}
+    assert s.get_task(fresh).archived_at == NOW - timedelta(days=3)

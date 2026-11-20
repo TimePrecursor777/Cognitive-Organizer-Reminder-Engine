@@ -1,6 +1,6 @@
 """Local SQLite copy of your events, so CORE keeps working offline."""
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .models import Event, Routine, Task
@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS acknowledged (
 """
 
 
+ARCHIVE_DAYS = 14  # archived tasks are kept this long before being deleted for good
 LOCATIONS = ("home_only", "anywhere", "on_the_go")
 DEFAULT_SETTINGS = {"bus_stop_cushion_minutes": "5", "ai_enabled": "1", "ai_model": "qwen2.5:3b", "ai_keep_alive": "5m", "default_walk_buffer_minutes": "8", "wind_down_time": "21:00"}
 
@@ -145,7 +146,8 @@ class Store:
         ).fetchall()
         return [Task(r[0], r[1], datetime.fromisoformat(r[2]) if r[2] else None, r[3],
                      r[4] is not None, datetime.fromisoformat(r[5]), r[6] is not None, r[7], r[8], r[9],
-                     bool(r[10]), r[11], bool(r[12])) for r in rows]
+                     bool(r[10]), r[11], bool(r[12]),
+                     datetime.fromisoformat(r[6]) if r[6] else None) for r in rows]
 
     def get_task(self, task_id: int) -> Task | None:
         return next((t for t in self.tasks(True, True) if t.id == task_id), None)
@@ -167,6 +169,13 @@ class Store:
             cur = self.conn.execute("UPDATE tasks SET archived_at = ? WHERE id = ?", (stamp, task_id))
             self.conn.execute("UPDATE tasks SET archived_at = ? WHERE parent_id = ?", (stamp, task_id))
         return cur.rowcount > 0
+
+    def purge_archived(self, now: datetime, days: int = ARCHIVE_DAYS) -> int:
+        """Permanently delete tasks that have sat in the archive for `days` days."""
+        cutoff = (now - timedelta(days=days)).isoformat()
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM tasks WHERE archived_at IS NOT NULL AND archived_at < ?", (cutoff,))
+        return cur.rowcount
 
     def delete_task(self, task_id: int) -> bool:
         """Delete a task and any steps that belong to it."""

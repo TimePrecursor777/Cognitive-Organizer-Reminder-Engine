@@ -17,7 +17,7 @@ from . import rules, schedule, tasks
 from . import runway as runway_mod
 from .config import db_path
 from .models import Event
-from .store import Store
+from .store import ARCHIVE_DAYS, Store
 
 DEFAULT_PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
@@ -59,6 +59,7 @@ def _task_events(store: Store, now: datetime, within: timedelta = timedelta(hour
 
 def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_GAP) -> dict:
     store.generate_routine_tasks(now)  # today's routine chores appear on first look
+    store.purge_archived(now)  # archived tasks are deleted for good after 14 days
     events = store.events()
     issues = schedule.issues_since(events, now, min_gap)
     flags: dict[str, set[str]] = {}
@@ -127,7 +128,8 @@ def tasks_state(store: Store, now: datetime) -> dict:
                 "parent_title": titles.get(t.parent_id), "priority": t.priority,
                 "minutes": t.estimated_minutes, "category": t.category,
                 "blocker": t.departure_blocker, "location": t.location_context,
-                "anchor": t.is_anchor}
+                "anchor": t.is_anchor,
+                "days_left": max(0, ARCHIVE_DAYS - (now - t.archived_at).days) if t.archived_at else None}
 
     groups = {name: [view(t) for t in items]
               for name, items in tasks.group_tasks([t for t in everything], now).items()}
