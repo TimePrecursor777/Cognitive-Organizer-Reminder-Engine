@@ -6,6 +6,8 @@
     python -m core next       show the next event and its countdown
     python -m core check      find events that overlap or are too close together
     python -m core panel      open the control panel in your browser
+    python -m core tray       run in the background with a tray icon and pop-up reminders
+    python -m core autostart  on | off | status: start the tray app when Windows starts
     python -m core watch      keep running: sync every 5 min and print reminders when due
 """
 import argparse
@@ -13,7 +15,7 @@ import sys
 import time as _time
 from datetime import datetime, timedelta
 
-from . import rules, schedule
+from . import notifier, rules, schedule
 from .config import data_dir, db_path
 from .store import Store
 
@@ -84,6 +86,30 @@ def cmd_panel(args):
     panel.run(port=args.port, open_browser=not args.no_browser, sync_minutes=args.sync_minutes)
 
 
+def cmd_tray(args):
+    from . import tray
+    try:
+        tray.run(port=args.port, sync_minutes=args.sync_minutes)
+    except Exception:
+        # With no console window (start-with-Windows) errors would vanish, so keep a log.
+        import traceback
+        log = data_dir() / "tray.log"
+        log.write_text(f"{_now():%Y-%m-%d %H:%M}\n{traceback.format_exc()}", encoding="utf-8")
+        raise
+
+
+def cmd_autostart(args):
+    from . import autostart
+    if args.action == "on":
+        path = autostart.enable()
+        print(f"CORE will now start when you sign in to Windows.\n(File: {path})")
+    elif args.action == "off":
+        print("Removed. CORE will no longer start with Windows."
+              if autostart.disable() else "It wasn't set to start with Windows.")
+    else:
+        print("Start with Windows: " + ("ON" if autostart.is_enabled() else "OFF"))
+
+
 def cmd_watch(args):
     store = Store(db_path())
     last_sync = datetime.min.replace(tzinfo=_now().tzinfo)
@@ -97,11 +123,8 @@ def cmd_watch(args):
             except Exception as exc:  # keep going offline with the local copy
                 print(f"Sync failed ({exc}); using saved events.")
             last_sync = now
-        for r in rules.due_reminders(store.events(), last_check, now):
-            key = rules.reminder_key(r)
-            if not store.is_acknowledged(key):
-                print(f"\a{now:%H:%M}  REMINDER: {r.message}")
-                store.acknowledge(key, now)
+        notifier.fire_due(store, last_check, now,
+                          lambda r: print(f"\a{now:%H:%M}  REMINDER: {r.message}"))
         last_check = now
         _time.sleep(20)
 
@@ -122,6 +145,13 @@ def main(argv=None):
     pn.add_argument("--no-browser", action="store_true", help="don't open the browser automatically")
     pn.add_argument("--sync-minutes", type=int, default=5, help="auto-sync interval; 0 turns it off")
     pn.set_defaults(func=cmd_panel)
+    t = sub.add_parser("tray")
+    t.add_argument("--port", type=int, default=8765)
+    t.add_argument("--sync-minutes", type=int, default=5)
+    t.set_defaults(func=cmd_tray)
+    a = sub.add_parser("autostart")
+    a.add_argument("action", choices=["on", "off", "status"])
+    a.set_defaults(func=cmd_autostart)
     w = sub.add_parser("watch")
     w.add_argument("--days", type=int, default=14)
     w.add_argument("--sync-minutes", type=int, default=5)
@@ -129,7 +159,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         args.func(args)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, RuntimeError) as exc:
         print(exc, file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
