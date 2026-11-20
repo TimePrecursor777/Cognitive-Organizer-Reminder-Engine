@@ -58,6 +58,21 @@ def _task_events(store: Store, now: datetime, within: timedelta = timedelta(hour
             for t in store.tasks() if t.due and now < t.due <= now + within and not t.parent_id]
 
 
+def happening_now(store: Store, events: list[Event], now: datetime) -> dict | None:
+    """What is going on right now: a calendar event in progress, or a task inside its own time window.
+    (Focus shows this; things that haven't started yet belong to Next up.)"""
+    current = [(e.start, e.end, e.title, "calendar") for e in events
+               if not e.all_day and e.start <= now < e.end]
+    current += [(t.due, t.due + timedelta(minutes=max(t.estimated_minutes, 1)), t.title, "task")
+                for t in store.tasks() if t.due and not t.parent_id
+                and t.due <= now < t.due + timedelta(minutes=max(t.estimated_minutes, 1))]
+    if not current:
+        return None
+    start, end, title, source = sorted(current)[0]
+    return {"title": title, "start": _iso(start), "end": _iso(end), "source": source,
+            "minutes_left": max(1, int((end - now).total_seconds() // 60))}
+
+
 def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_GAP) -> dict:
     store.generate_routine_tasks(now)  # today's routine chores appear on first look
     store.purge_archived(now)  # archived tasks are deleted for good after 14 days
@@ -102,6 +117,7 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
         ],
         "tasks": tasks_state(store, now),
         "runway": runway_state(store, events, now),
+        "now": happening_now(store, events, now),
         "active": [
             {"key": rules.reminder_key(r), "message": r.message, "kind": r.kind,
              "at": _iso(r.at), "event": r.event.title}

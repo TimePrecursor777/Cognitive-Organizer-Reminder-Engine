@@ -500,21 +500,33 @@ function drawRing(startIso) {
 buildRings();
 setInterval(() => { if (loadAnim === null) paintRing(); }, 1000);
 
+// Text in the Next up and Focus areas fades out and back in when it changes (instead of snapping).
+function fadeText(id, text) {
+  const el = $(id);
+  if (el.dataset.want === text) return;
+  el.dataset.want = text;
+  clearTimeout(el._fade);
+  if (el.dataset.ready !== "1") { el.dataset.ready = "1"; el.textContent = text; return; }  // first fill: no fade
+  el.style.transition = "opacity .22s ease";
+  el.style.opacity = 0;
+  el._fade = setTimeout(() => { el.textContent = text; el.style.opacity = 1; }, 230);
+}
+
 function render(s) {
   setTimeout(() => window.measureTop && window.measureTop(), 0);
   const n = s.next;
   drawRing(n ? n.start : null);
   renderTasks(s.tasks || {});
-  renderRunway(s.runway);
-  $("nextTitle").textContent = n ? n.title : "Nothing coming up";
+  renderRunway(s.runway, s.now);
+  fadeText("nextTitle", n ? n.title : "Nothing coming up");
   $("nextTitle").title = n && n.source === "task" ? "A task due soon (not a calendar event)" : "";
-  $("nextWhen").textContent = n ? fmt(n.start) : "Press Sync now if you expected events.";
-  $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "";
-  $("nextEnds").textContent = n ? `Ends ${time(n.end)}` : "";
-  $("nextLen").textContent = n ? `${human(n.minutes_long)} long · ${n.source === "task" ? "task" : "calendar event"}` : "";
-  $("nextAfter").textContent = n && n.after ? `Then: ${n.after.title} (${fmt(n.after.start)})` : "";
-  $("sNextTitle").textContent = n ? n.title : "Nothing coming up";
-  $("sNextLeft").textContent = n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "Press Sync now";
+  fadeText("nextWhen", n ? fmt(n.start) : "Press Sync now if you expected events.");
+  fadeText("nextLeft", n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "");
+  fadeText("nextEnds", n ? `Ends ${time(n.end)}` : "");
+  fadeText("nextLen", n ? `${human(n.minutes_long)} long · ${n.source === "task" ? "task" : "calendar event"}` : "");
+  fadeText("nextAfter", n && n.after ? `Then: ${n.after.title} (${fmt(n.after.start)})` : "");
+  fadeText("sNextTitle", n ? n.title : "Nothing coming up");
+  fadeText("sNextLeft", n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "Press Sync now");
 
   $("active").innerHTML = s.active.length ? s.active.map(a => `
     <div class="row"><div class="grow"><div class="title">${esc(a.message)}</div>
@@ -558,21 +570,35 @@ function taskRow(t, kind) {
       : `<button class="act" data-archive="${t.id}" type="button" title="Move to the archive. It is kept for 14 days.">Archive</button>`}</div>`;
 }
 
-function renderRunway(r) {
+// Focus shows only what is happening right now: an event or task that is under way. While you are getting ready
+// to leave (Departure Mode) it shows the next thing to finish before the door. Anything that hasn't started yet is
+// under Next up.
+function renderRunway(r, now) {
   if (!r) return;
-  const card = $("runwayCard");
-  card.style.borderColor = r.warning ? "#ff3b30" : r.mode === "departure" ? "#ffb300" : "";
-  $("runwayMode").textContent = r.mode === "none" ? "" : r.label + (r.anchor ? ` · ${r.anchor} at ${fmt(r.anchor_at)}` : "");
-  $("runwayTop").textContent = r.top ? `${r.top.title} [${r.top.minutes}m]`
-    : (r.mode === "departure" ? "All set, time to go" : "Nothing to do right now");
-  $("runwayWarn").textContent = r.warning || "";
-  $("tFocus").style.borderColor = r.warning ? "#ff3b30" : r.mode === "departure" ? "#ffb300" : "";
-  $("sFocusTop").textContent = $("runwayTop").textContent;
-  $("sFocusSub").textContent = r.warning || (r.door ? `Out the door by ${fmt(r.door)}` : "No departure set");
-  $("sFocusSub").className = "sub" + (r.warning ? " warn" : "");
-  $("runwayInfo").textContent = r.door
-    ? `Out the door by ${fmt(r.door)} · ${r.prep_minutes}m of prep before leaving`
-    : "Add a departure with @bus 14:30 to see your runway.";
+  const leaving = r.mode === "departure";
+  const border = r.warning ? "#ff3b30" : leaving ? "#ffb300" : "";
+  $("runwayCard").style.borderColor = border; $("tFocus").style.borderColor = border;
+  let mode = "", top, sub, info;
+  if (now) {
+    mode = now.source === "task" ? "Happening now · task" : "Happening now";
+    top = now.title;
+    sub = `until ${time(now.end)} · ${human(now.minutes_left)} left`;
+    info = `${fmt(now.start)} – ${time(now.end)}`;
+  } else if (leaving) {
+    mode = r.label + (r.anchor ? ` · ${r.anchor} at ${fmt(r.anchor_at)}` : "");
+    top = r.top ? `${r.top.title} [${r.top.minutes}m]` : "All set, time to go";
+    sub = r.warning || (r.door ? `Out the door by ${fmt(r.door)}` : "");
+    info = r.door ? `Out the door by ${fmt(r.door)} · ${r.prep_minutes}m of prep before leaving` : "";
+  } else {
+    top = "Nothing happening right now"; sub = ""; info = "";
+  }
+  fadeText("runwayMode", mode);
+  fadeText("runwayTop", top);
+  fadeText("runwayWarn", leaving && !now ? (r.warning || "") : "");
+  fadeText("runwayInfo", info);
+  fadeText("sFocusTop", top);
+  fadeText("sFocusSub", sub);
+  $("sFocusSub").className = "sub" + (leaving && !now && r.warning ? " warn" : "");
 }
 
 function renderTasks(groups) {

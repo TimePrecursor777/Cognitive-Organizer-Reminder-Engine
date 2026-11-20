@@ -264,3 +264,16 @@ def test_calendar_endpoint_returns_events_and_tasks_in_range(tmp_path):
     c = panel.calendar_state(store, NOW - timedelta(days=1), NOW + timedelta(days=30))
     assert [e["title"] for e in c["events"]] == ["In"]
     assert [t["title"] for t in c["tasks"]] == ["Essay"]
+
+
+def test_happening_now_is_only_what_has_started(tmp_path):
+    store = make_store(tmp_path, [ev("Lecture", -10, 60), ev("Later", 30)])
+    s = panel.build_state(store, NOW)
+    assert s["now"]["title"] == "Lecture"       # under way
+    assert s["next"]["title"] == "Later"        # not started yet, so it is Next up, not Focus
+    store.add_task("Break with Jimmy", NOW - timedelta(minutes=5), NOW, estimated_minutes=30)
+    assert [panel.happening_now(store, store.events(), NOW)["title"]] == ["Lecture"]  # earliest start first
+    quiet = make_store(tmp_path / "x", [ev("Later", 30)]) if (tmp_path / "x").mkdir() is None else None
+    assert panel.happening_now(quiet, quiet.events(), NOW) is None
+    store.add_task("Tea", NOW - timedelta(minutes=2), NOW, estimated_minutes=10)
+    assert panel.happening_now(quiet, quiet.events(), NOW) is None
