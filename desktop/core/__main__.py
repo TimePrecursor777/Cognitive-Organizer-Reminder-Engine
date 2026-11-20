@@ -5,6 +5,7 @@
     python -m core upcoming   list upcoming reminders
     python -m core next       show the next event and its countdown
     python -m core check      find events that overlap or are too close together
+    python -m core panel      open the control panel in your browser
     python -m core watch      keep running: sync every 5 min and print reminders when due
 """
 import argparse
@@ -78,6 +79,11 @@ def cmd_check(args):
         print()
 
 
+def cmd_panel(args):
+    from . import panel
+    panel.run(port=args.port, open_browser=not args.no_browser, sync_minutes=args.sync_minutes)
+
+
 def cmd_watch(args):
     store = Store(db_path())
     last_sync = datetime.min.replace(tzinfo=_now().tzinfo)
@@ -111,6 +117,11 @@ def main(argv=None):
     c.add_argument("--gap", type=int, default=int(schedule.MIN_GAP.total_seconds() // 60),
                    help="minimum minutes between events (default 15)")
     c.set_defaults(func=cmd_check)
+    pn = sub.add_parser("panel")
+    pn.add_argument("--port", type=int, default=8765)
+    pn.add_argument("--no-browser", action="store_true", help="don't open the browser automatically")
+    pn.add_argument("--sync-minutes", type=int, default=5, help="auto-sync interval; 0 turns it off")
+    pn.set_defaults(func=cmd_panel)
     w = sub.add_parser("watch")
     w.add_argument("--days", type=int, default=14)
     w.add_argument("--sync-minutes", type=int, default=5)

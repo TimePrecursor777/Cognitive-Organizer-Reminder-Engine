@@ -1,0 +1,107 @@
+import json
+import sys
+import threading
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "desktop"))
+
+from core import panel, rules  # noqa: E402
+from core.models import Event  # noqa: E402
+from core.store import Store  # noqa: E402
+
+TZ = timezone(timedelta(hours=13))
+NOW = datetime(2026, 11, 23, 9, 0, tzinfo=TZ)
+
+
+def ev(id, start_min, length=60, all_day=False):
+    s = NOW + timedelta(minutes=start_min)
+    return Event(id, id, s, s + timedelta(minutes=length), all_day)
+
+
+def make_store(tmp_path, events):
+    store = Store(tmp_path / "t.db")
+    store.replace_events(events)
+    return store
+
+
+def test_state_next_and_issues(tmp_path):
+    store = make_store(tmp_path, [ev("Lecture", 30), ev("Study", 60)])
+    state = panel.build_state(store, NOW)
+    assert state["next"]["title"] == "Lecture"
+    assert state["next"]["minutes_left"] == 30
+    assert state["next"]["fraction"] == 0.5
+    assert [i["kind"] for i in state["issues"]] == ["overlap"]
+    assert state["events"][0]["flags"] == ["overlap"]
+
+
+def test_state_empty(tmp_path):
+    state = panel.build_state(make_store(tmp_path, []), NOW)
+    assert state["next"] is None and state["events"] == [] and state["active"] == []
+
+
+def test_active_reminder_shows_latest_and_done_hides_it(tmp_path):
+    store = make_store(tmp_path, [ev("Lecture", 10)])  # 15 min and 60 min reminders have fired
+    (r,) = panel.active_reminders(store, NOW)
+    assert r.kind == "soon"
+    store.acknowledge(panel.done_key(r), NOW)
+    assert panel.active_reminders(store, NOW) == []
+
+
+def test_finished_events_have_no_active_reminders(tmp_path):
+    store = make_store(tmp_path, [ev("Old", -300, 60)])
+    assert panel.active_reminders(store, NOW) == []
+
+
+def _serve(tmp_path, events):
+    db = tmp_path / "srv.db"
+    now = datetime.now().astimezone()
+    s = Store(db)
+    s.replace_events([Event("a", "Lecture", now + timedelta(minutes=10), now + timedelta(minutes=70))])
+    server = panel.make_server(0, db)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def _call(url, method="GET", headers=None, body=None):
+    req = urllib.request.Request(url, method=method, headers=headers or {},
+                                 data=None if body is None else json.dumps(body).encode())
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_http_page_state_and_done_flow(tmp_path):
+    server, url = _serve(tmp_path, None)
+    try:
+        code, body = _call(url + "/")
+        assert code == 200 and b"CORE" in body
+        code, body = _call(url + "/api/state")
+        state = json.loads(body)
+        assert code == 200 and state["next"]["title"] == "Lecture"
+        key = state["active"][0]["key"]
+
+        # POST without our header is refused
+        assert _call(url + "/api/done", "POST", body={"key": key})[0] == 403
+        # unknown key is refused
+        h = {"X-CORE-Panel": "1"}
+        assert _call(url + "/api/done", "POST", h, {"key": "nope"})[0] == 404
+        assert _call(url + "/api/done", "POST", h, {"key": key})[0] == 200
+        assert json.loads(_call(url + "/api/state")[1])["active"] == []
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_http_rejects_wrong_host(tmp_path):
+    server, url = _serve(tmp_path, None)
+    try:
+        code, _ = _call(url + "/api/state", headers={"Host": "evil.example.com"})
+        assert code == 403
+    finally:
+        server.shutdown()
+        server.server_close()

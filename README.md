@@ -26,6 +26,7 @@ python -m core sync       # downloads the next 14 days
 python -m core upcoming   # lists reminders it will give you
 python -m core next       # next event + ring countdown preview
 python -m core check      # finds overlapping events and ones too close together
+python -m core panel      # opens the control panel in your browser
 python -m core watch      # keeps running and prints reminders when due
 ```
 
@@ -38,6 +39,18 @@ Defined at the top of `desktop/core/rules.py`, so you can change the numbers the
 - **Timed events:** 60 min, 15 min and right at the start.
 - **Deadlines** (title contains due / assignment / exam / test / quiz / submit / deadline): 9 AM daily for the 7 days before, plus 2 h before if it has a time.
 - **Other all-day events:** 8 PM the evening before.
+
+## Control panel
+
+`python -m core panel` opens a page in your browser at `http://127.0.0.1:8765` with:
+
+- **Next up:** your next event on a ring that matches the LED ring you'll have on your desk. It empties during the final hour and turns amber, then red.
+- **Reminders needing you:** reminders that have fired for events that haven't finished. Press **Done** to clear one, which is what a physical button will do later.
+- **Schedule check:** overlaps and events that are too close, with the minimum gap adjustable on the page.
+- **Coming up:** your upcoming events, with problems flagged.
+- **Sync now** button, plus an automatic sync every 5 minutes (`--sync-minutes 0` turns it off).
+
+It only listens on your own PC (127.0.0.1), and nothing outside this computer can reach it. Stop it with Ctrl+C in the terminal. The same server is what the ESP32 desk device will talk to later.
 
 ## Schedule check
 
