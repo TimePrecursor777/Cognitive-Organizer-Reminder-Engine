@@ -25,7 +25,7 @@ LEDS = 24
 def ring_colour(minutes_left: int | None) -> tuple[int, int, int]:
     if minutes_left is None:
         return GREY
-    return RED if minutes_left < 10 else AMBER if minutes_left < 30 else GREEN
+    return RED if minutes_left <= 5 else AMBER if minutes_left <= 15 else GREEN  # same as the panel ring
 
 
 def make_icon_image(fraction: float = 1.0, colour=GREEN, size: int = 64):
@@ -106,7 +106,7 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
 
     def sync_now(*_):
         try:
-            panel.sync_now(Store(db_path()))
+            panel.sync_now(Store(db_path()), interactive=True)  # a click may open the Google sign-in
             state["sync"] = _now()
         except Exception as exc:
             icon.notify(f"Sync failed: {exc}", "CORE")
@@ -147,8 +147,12 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
             if sync_minutes > 0 and now - state["sync"] >= timedelta(minutes=sync_minutes):
                 try:
                     panel.sync_now(store)
+                    state["sync_error"] = None
                 except Exception as exc:
                     print(f"Sync failed ({exc}); using saved events.")
+                    if state.get("sync_error") != str(exc):  # tell you once, not every 5 minutes
+                        state["sync_error"] = str(exc)
+                        icon.notify(f"Calendar sync failed: {exc}", "CORE")
                 state["sync"] = now
             store.generate_routine_tasks(now)
             notifier.fire_due(store, last_check, now, notify)
