@@ -18,7 +18,7 @@ DEFAULT_MODEL = "qwen2.5:3b"
 
 SYSTEM = """You turn one casual sentence about something a person has to do into JSON.
 Reply with JSON only, with exactly these keys:
-  "title":   a short task name, imperative, no times (for example "Deliver the metal"),
+  "title":   a short task name, imperative, no times (for example "Hand in the form"),
   "minutes": whole minutes the task itself takes, not counting travel (guess 5 to 30; 5 if unsure),
   "place":   where they must go for it, as a short lowercase name, or null if nowhere,
   "event":   the number of the calendar event the sentence refers to, or null,
