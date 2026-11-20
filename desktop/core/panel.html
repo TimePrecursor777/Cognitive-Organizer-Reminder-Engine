@@ -454,22 +454,30 @@ function paintRing() {
       c.style.opacity = on ? 1 : 0;
     });
   }
-  // The inner circle, over the last 3 minutes: in the first a full circle shrinks away, in the second it draws
-  // itself again, and in the third that same circle shrinks away again. All counterclockwise.
-  // Both movements go counterclockwise.
+  startInner();
+  if (animating) requestAnimationFrame(paintRing);
+}
+// The inner circle, over the last 3 minutes: in the first a full circle shrinks away, in the second it draws
+// itself again, and in the third that same circle shrinks away again. All counterclockwise.
+// It is drawn from the exact time on every animation frame (no CSS easing), so it never lags or jumps.
+let innerRaf = 0;
+function paintInner() {
+  innerRaf = 0;
+  const left = ringStart ? (ringStart - Date.now()) / 60000 : Infinity;
   let pct = 0;
-  if (!animating && ringStart && left > 0 && left <= 3) pct = (left > 2 ? left - 2 : left > 1 ? 2 - left : left) * 100;
+  if (loadAnim === null && left > 0 && left <= 3) pct = (left > 2 ? left - 2 : left > 1 ? 2 - left : left) * 100;
+  const colour = left <= 5 ? "--bad" : left <= 15 ? "--orange" : "--ok";
   for (const id of RING_IDS) {
     const inner = $(id).querySelector("circle.inner");
     inner.style.stroke = `var(${colour})`;
     // second minute: drawn counterclockwise (mirrored); first and last minute: shrinks counterclockwise (not mirrored)
     inner.setAttribute("transform", left > 1 && left <= 2 ? "rotate(-90 100 100) translate(0 200) scale(1 -1)" : "rotate(-90 100 100)");
-    inner.style.transition = "stroke-dasharray 1s linear, opacity .3s";
     inner.style.strokeDasharray = `${pct.toFixed(2)} 100`;
     inner.style.opacity = pct > 0 ? 1 : 0;
   }
-  if (animating) requestAnimationFrame(paintRing);
+  if (left > 0 && left <= 3.02) innerRaf = requestAnimationFrame(paintInner);
 }
+const startInner = () => { if (!innerRaf) innerRaf = requestAnimationFrame(paintInner); };
 function drawRing(startIso) {
   ringStart = startIso ? new Date(startIso) : null;
   paintRing();
