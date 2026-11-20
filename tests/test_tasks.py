@@ -216,3 +216,15 @@ def test_archived_tasks_are_purged_after_14_days(tmp_path):
     assert s.purge_archived(NOW) == 1
     assert {t.title for t in s.tasks(True, True)} == {"Fresh", "Live"}
     assert s.get_task(fresh).archived_at == NOW - timedelta(days=3)
+
+
+def test_split_tag_makes_steps_when_there_is_room(tmp_path):
+    from core import smart
+    s = Store(tmp_path / "t.db")
+    day = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][(NOW.weekday() + 5) % 7]  # 5 days away
+    r = smart.capture(s, f"Chemistry essay !split on {day}", NOW)
+    assert r.task_id and "split into" in r.summary
+    assert any(t.parent_id == r.task_id for t in s.tasks())
+    r2 = smart.capture(s, "Quick thing !split tomorrow", NOW)
+    assert "not split" in r2.summary
+    assert not any(t.parent_id == r2.task_id for t in s.tasks())
