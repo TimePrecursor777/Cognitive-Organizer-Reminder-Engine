@@ -18,7 +18,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #top { position: sticky; top: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--line);
+  #top { position: fixed; top: 0; left: 0; right: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--line);
          box-shadow: 0 2px 8px rgba(0,0,0,.06); }
   header { display: flex; align-items: center; gap: 12px; padding: 8px 20px; }
   header h1 { font-size: 18px; margin: 0; letter-spacing: .06em; }
@@ -51,8 +51,10 @@
   button:disabled { opacity: .55; cursor: default; }
 
   /* The strip that stays at the top while you scroll: big at the top of the page, smaller once you scroll */
-  /* --p goes 0 (top of page, big) to 1 (scrolled, slim) as you scroll, so the strip changes size smoothly */
-  :root { --p: 0; }
+  /* --p is 0 (big, at the top of the page) or 1 (slim, once scrolled) and eases between the two */
+  @property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+  :root { --p: 0; transition: --p .28s ease; }
+  #topSpace { height: 270px; }  /* keeps the page below the fixed bar; set from the big bar's real height */
   #bar { display: flex; justify-content: center; gap: 12px; margin: 0 auto;
          padding: 4px 20px calc(12px - 4px * var(--p)); }
   .tile { --r: calc(100px - 54px * var(--p));
@@ -166,6 +168,7 @@
 </style>
 </head>
 <body>
+<div id="topSpace"></div>
 <div id="top">
 <header>
   <h1>CORE</h1>
@@ -363,6 +366,7 @@ function drawRing(leds, fraction, minutesLeft) {
 }
 
 function render(s) {
+  setTimeout(() => window.measureTop && window.measureTop(), 0);
   const n = s.next;
   drawRing(s.leds, n ? n.fraction : 0, n ? n.minutes_left : null);
   renderTasks(s.tasks || {});
@@ -630,13 +634,24 @@ $("bulkbar").onclick = async ev => {
   $("openSched").onclick = () => { menu.classList.remove("on"); $("schedDlg").showModal(); };
   $("closeSched").onclick = () => $("schedDlg").close();
   $("taskSearch").oninput = ev => { search = ev.target.value.trim().toLowerCase(); renderTasks(lastTasks); };
-  // the top strip shrinks smoothly as you scroll the first 120px
-  const onScroll = () => {
-    const p = Math.max(0, Math.min(1, window.scrollY / 120));
-    document.documentElement.style.setProperty("--p", p.toFixed(3));
+  // The top strip is fixed and eases between a big and a slim size (it never changes the page layout).
+  const top = $("top"), space = $("topSpace");
+  let slim = false;
+  let bigH = 0;  // the bar's height in its big state; only measured while it really is big
+  window.measureTop = () => {
+    if (!slim && parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--p")) === 0) bigH = top.offsetHeight;
+    if (bigH) space.style.height = bigH + "px";
   };
+  const onScroll = () => {
+    const y = window.scrollY;
+    if (!slim && y > 60) slim = true;
+    else if (slim && y < 20) slim = false;
+    else return;
+    document.documentElement.style.setProperty("--p", slim ? 1 : 0);
+  };
+  window.addEventListener("resize", window.measureTop);
   window.addEventListener("scroll", onScroll, {passive: true});
-  onScroll();
+  window.measureTop();
 })();
 
 load();
