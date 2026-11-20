@@ -364,10 +364,10 @@ def setup_action(store: Store, path: str, body: dict, timetable=None) -> dict:
         if not maps.configured(store):
             raise ValueError("Add your home address and API key first.")
         try:
-            minutes = maps.trip_minutes(store, place or "Hamilton Transport Centre")
+            found = maps.trip(store, place or "Hamilton Transport Centre")
         except maps.MapsError as exc:
             raise ValueError(str(exc)) from exc
-        return {"minutes": minutes}
+        return {"minutes": found[0], "mode": found[1]} if found else {"minutes": None, "mode": None}
     if path == "/api/place/set":
         if not name:
             raise ValueError("Give the place a name.")

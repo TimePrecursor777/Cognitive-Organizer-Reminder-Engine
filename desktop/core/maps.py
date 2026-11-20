@@ -6,10 +6,10 @@ and the place name, sent to Google. Nothing else. The key is stored in CORE's ow
 import json
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 KEY, HOME, REGION = "maps_api_key", "home_address", "maps_region_hint"
-MODES = ("TRANSIT", "DRIVE", "WALK")
 
 
 class MapsError(Exception):
@@ -39,19 +39,42 @@ def _post(body: dict, key: str, timeout: float = 10.0) -> dict:
         raise MapsError(f"Couldn't reach Google Maps: {exc}") from exc
 
 
-def trip_minutes(store, place: str, mode: str = "TRANSIT", post=None) -> int | None:
-    """One-way minutes from home to `place`, or None if Maps isn't set up or finds no route."""
+def _typical_departure(now: datetime | None = None) -> str:
+    """Next weekday at 8am local. Buses are sparse at night and on weekends, so asking "right now" often finds nothing."""
+    day = (now or datetime.now().astimezone()).replace(hour=8, minute=0, second=0, microsecond=0)
+    if day <= (now or datetime.now().astimezone()):
+        day += timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return day.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _minutes(data: dict) -> int | None:
+    routes = data.get("routes") or []
+    try:
+        return max(1, round(float(str(routes[0]["duration"]).rstrip("s")) / 60))
+    except (IndexError, KeyError, ValueError):
+        return None
+
+
+def trip(store, place: str, post=None, now: datetime | None = None) -> tuple[int, str] | None:
+    """(one-way minutes, mode) from home to `place`: by bus if Google knows a route, else by car. None if neither."""
     if not configured(store):
         return None
     hint = store.get_setting(REGION) or ""
     where = f"{place}, {hint}" if hint and hint.lower() not in place.lower() else place
-    data = (post or _post)({"origin": {"address": store.get_setting(HOME)}, "destination": {"address": where},
-                 "travelMode": mode if mode in MODES else "TRANSIT"}, store.get_setting(KEY))
-    routes = data.get("routes") or []
-    if not routes:
-        return None
-    try:
-        seconds = float(str(routes[0]["duration"]).rstrip("s"))
-    except (KeyError, ValueError):
-        return None
-    return max(1, round(seconds / 60))
+    base = {"origin": {"address": store.get_setting(HOME)}, "destination": {"address": where}}
+    for mode in ("TRANSIT", "DRIVE"):
+        body = {**base, "travelMode": mode}
+        if mode == "TRANSIT":
+            body["departureTime"] = _typical_departure(now)
+        minutes = _minutes((post or _post)(body, store.get_setting(KEY)))
+        if minutes:
+            return minutes, mode
+    return None
+
+
+def trip_minutes(store, place: str, post=None) -> int | None:
+    """One-way minutes from home to `place`, or None if Maps isn't set up or finds no route."""
+    found = trip(store, place, post)
+    return found[0] if found else None
