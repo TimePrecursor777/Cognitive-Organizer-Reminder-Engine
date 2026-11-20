@@ -69,7 +69,6 @@
   .tile > svg { position: absolute; width: var(--r); height: var(--r);
                 left: calc((50% - var(--r) / 2) * (1 - var(--p)) + 12px * var(--p));
                 top: calc(12px - 5px * var(--p)); }
-  .tile svg circle.lit { transform-box: fill-box; transform-origin: center; }
   .tile .lab { font-size: calc(12px - 1px * var(--p)); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
   .tile .t { font-weight: 600; font-size: calc(22px - 7px * var(--p)); line-height: 1.2;
              overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
@@ -344,7 +343,7 @@ function human(min) {
 }
 
 // The ring: 60 dots, one per minute of the hour. The green dots left are the minutes left (more than an
-// hour away = a full ring). When a minute is over its dot pops: it grows and fades out over about a second, and when the page loads
+// hour away = a full ring). When a minute is over its dot fades out over about a second, and when the page loads
 // the dots drop away one by one, counterclockwise, down to what is left.
 const DOTS = 60, RING_IDS = ["ring", "ringS"];
 const dotEls = {};
@@ -356,6 +355,8 @@ function buildRings() {
       const x = (100 + 84 * Math.cos(a)).toFixed(1), y = (100 + 84 * Math.sin(a)).toFixed(1);
       out += `<circle cx="${x}" cy="${y}" r="3.7" fill="var(--off)"/><circle class="lit" cx="${x}" cy="${y}" r="3.7" opacity="0"/>`;
     }
+    out += `<circle class="inner" cx="100" cy="100" r="68" fill="none" stroke-width="3.7" pathLength="100"
+              transform="rotate(-90 100 100)" stroke-dasharray="0 100" opacity="0"/>`;  // last 3 minutes
     $(id).innerHTML = out;
     dotEls[id] = [...$(id).querySelectorAll("circle.lit")];
   }
@@ -375,18 +376,20 @@ function paintRing() {
   const colour = !ringStart ? "--off" : left <= 5 ? "--bad" : left <= 15 ? "--orange" : "--ok";
   for (const id of RING_IDS) {
     dotEls[id].forEach((c, i) => {
-      const on = i < (animating ? shown : Math.ceil(shown)), was = c.dataset.on === "1";
-      c.dataset.on = on ? "1" : "0";
+      const on = i < (animating ? shown : Math.ceil(shown));
       c.style.fill = `var(${colour})`;
-      if (was && !on && !animating) {  // a minute is over: the dot pops (grows and fades out, fast then slow)
-        c.style.transition = "none"; c.style.opacity = 0;
-        c.animate([{transform: "scale(1)", opacity: 1}, {transform: "scale(3.6)", opacity: 0}],
-                  {duration: 1000, easing: "cubic-bezier(.05,.7,.2,1)"});
-      } else {
-        c.style.transition = animating ? "opacity .08s linear" : "opacity .4s, fill .5s";
-        c.style.opacity = on ? 1 : 0;
-      }
+      c.style.transition = animating ? "opacity .08s linear" : (on ? "opacity .3s, fill .5s" : "opacity 1s ease-out, fill .5s");
+      c.style.opacity = on ? 1 : 0;
     });
+  }
+  // The inner circle: for the last 3 minutes a full circle that shrinks counterclockwise as the seconds run out
+  const pct = !animating && ringStart && left <= 3 ? Math.max(0, left / 3 * 100) : 0;
+  for (const id of RING_IDS) {
+    const inner = $(id).querySelector("circle.inner");
+    inner.style.stroke = `var(${colour})`;
+    inner.style.transition = "stroke-dasharray 1s linear, opacity .3s";
+    inner.style.strokeDasharray = `${pct.toFixed(2)} 100`;
+    inner.style.opacity = pct > 0 ? 1 : 0;
   }
   if (animating) requestAnimationFrame(paintRing);
 }
