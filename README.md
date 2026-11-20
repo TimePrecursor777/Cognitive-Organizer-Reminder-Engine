@@ -89,3 +89,36 @@ All-day events are ignored. Run `sync` first so it checks your latest calendar. 
 pip install pytest
 python -m pytest tests
 ```
+
+## Task details, routines and settings
+
+Tasks can now carry the details the departure planner needs:
+
+    python -m core task add "Feed cats" --minutes 3 --blocker --location home_only --category chore
+
+`--blocker` means "must be finished before I leave home". `--priority 1|2|3` (1 = high), `--anchor` marks a hard departure such as a bus.
+
+Daily routines create their task each day once their time has passed:
+
+    python -m core routine add "Feed cats" --time 07:30 --minutes 3 --blocker
+    python -m core routine list
+    python -m core routine add "Uni bag" --time 07:00 --weekdays 0,1,2,3,4
+
+Settings (the walk buffer is 8 minutes unless you change it):
+
+    python -m core setting default_walk_buffer_minutes 10
+
+## Quick capture
+
+One typed line becomes a task, from the terminal (`python -m core capture ...`) or the box at the top of the Tasks card in the panel:
+
+| Type | Means |
+| --- | --- |
+| `~15m`, `~1h`, `~1h30m` | how long it takes (default 5 minutes) |
+| `!leave` or `!door` | must be finished before you leave home (home-only) |
+| `@bus 14:30`, `@event 4pm` | a hard departure at that time (tomorrow if it has passed) |
+| `#uni`, `#chore`, `#code`, `#hw` | category |
+| `in 20m`, `in 1h 30m`, `tomorrow 9am`, `today` | when it's due |
+| `!high`, `!low` | priority |
+
+Example: `Feed cats ~3m !leave #chore`.

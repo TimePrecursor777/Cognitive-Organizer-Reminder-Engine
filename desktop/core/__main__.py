@@ -7,6 +7,9 @@
     python -m core check      find events that overlap or are too close together
     python -m core panel      open the control panel in your browser
     python -m core task       add / list / done / archive / delete tasks (things not on your calendar)
+    python -m core capture    quick add with tags: Feed cats ~3m !leave #chore
+    python -m core routine    add / list / delete daily routines
+    python -m core setting    show or change a setting (walk buffer, etc.)
     python -m core watch      keep running: sync every 5 min and print reminders when due
 """
 import argparse
@@ -92,7 +95,10 @@ def cmd_task(args):
         if not args.arg:
             raise ValueError('Give the task a name, for example: task add "Essay" --due 2026-12-04 --split')
         from .panel import add_task
-        task_id = add_task(store, args.arg, args.due or "", args.split, now)
+        task_id = add_task(
+            store, args.arg, args.due or "", args.split, now,
+            priority=args.priority, estimated_minutes=args.minutes, category=args.category,
+            departure_blocker=args.blocker, location_context=args.location, is_anchor=args.anchor)
         steps = [t for t in store.tasks() if t.parent_id == task_id]
         print(f"Added task {task_id}: {args.arg}")
         for t in steps:
@@ -110,7 +116,8 @@ def cmd_task(args):
                 for t in items:
                     due = f"  (due {t.due:%a %d %b %H:%M})" if t.due else ""
                     step = "   - " if t.parent_id else "  "
-                    print(f"{step}[{t.id}] {t.title}{due}")
+                    extra = f"  ~{t.estimated_minutes}m" + ("  !leave" if t.departure_blocker else "")
+                    print(f"{step}[{t.id}] {t.title}{due}{extra}")
     else:
         if not (args.arg or "").isdigit():
             raise ValueError(f"Say which task number: task {args.action} 3  (numbers are in `task list`).")
@@ -123,6 +130,44 @@ def cmd_task(args):
         }
         run, message = actions[args.action]
         print(message if run() else f"No task with number {task_id}.")
+
+
+def cmd_capture(args):
+    from .panel import capture_task
+    store = Store(db_path())
+    _id, summary = capture_task(store, " ".join(args.text), _now())
+    print("Added:", summary)
+
+
+def cmd_routine(args):
+    store = Store(db_path())
+    if args.action == "add":
+        if not args.arg:
+            raise ValueError('Give the routine a name, for example: routine add "Feed cats" --time 07:30 --minutes 3 --blocker')
+        rid = store.add_routine(args.arg, args.time, category=args.category, estimated_minutes=args.minutes,
+                                departure_blocker=args.blocker, location_context=args.location,
+                                weekdays=args.weekdays)
+        print(f"Added routine {rid}: {args.arg} at {args.time}.")
+    elif args.action == "list":
+        rs = store.routines()
+        if not rs:
+            print('No routines. Add one with: routine add "Feed cats" --time 07:30')
+        for r in rs:
+            days = r.weekdays or "every day"
+            print(f"[{r.id}] {r.trigger_time}  {r.title}  ~{r.estimated_minutes}m  ({days})")
+    else:
+        if not (args.arg or "").isdigit():
+            raise ValueError("Say which routine number: routine delete 2")
+        print("Deleted." if store.delete_routine(int(args.arg)) else "No routine with that number.")
+
+
+def cmd_setting(args):
+    store = Store(db_path())
+    if args.value is None:
+        print(f"{args.key} = {store.get_setting(args.key)}")
+    else:
+        store.set_setting(args.key, args.value)
+        print(f"{args.key} = {args.value}")
 
 
 def cmd_watch(args):
@@ -138,6 +183,7 @@ def cmd_watch(args):
             except Exception as exc:  # keep going offline with the local copy
                 print(f"Sync failed ({exc}); using saved events.")
             last_sync = now
+        store.generate_routine_tasks(now)
         due = rules.due_reminders(store.events(), last_check, now)
         due += [r for r in tasks.reminders_for_tasks(store.tasks()) if last_check < r.at <= now]
         for r in sorted(due, key=lambda r: r.at):
@@ -170,7 +216,30 @@ def main(argv=None):
     tk.add_argument("arg", nargs="?", help="add: the task name. done / delete: the task number")
     tk.add_argument("--due", help="e.g. 5/12, 5/12/26, friday, tomorrow, 2026-12-05, optionally with a time like \"5/12 14:30\" (a date alone means 5 PM)")
     tk.add_argument("--split", action="store_true", help="split a big task into steps before its due date")
+    tk.add_argument("--priority", type=int, default=2, choices=[1, 2, 3], help="1 high, 2 normal, 3 low")
+    tk.add_argument("--minutes", type=int, default=5, help="how long it takes (default 5)")
+    tk.add_argument("--category", default="general")
+    tk.add_argument("--blocker", action="store_true", help="must be finished before you leave home")
+    tk.add_argument("--location", default="anywhere", choices=["home_only", "anywhere", "on_the_go"])
+    tk.add_argument("--anchor", action="store_true", help="a hard departure like a bus or appointment")
     tk.set_defaults(func=cmd_task)
+    cp = sub.add_parser("capture", help='quick add, e.g. capture Feed cats ~3m !leave #chore')
+    cp.add_argument("text", nargs="+")
+    cp.set_defaults(func=cmd_capture)
+    rt = sub.add_parser("routine")
+    rt.add_argument("action", choices=["add", "list", "delete"])
+    rt.add_argument("arg", nargs="?", help="add: the name. delete: the routine number")
+    rt.add_argument("--time", default="08:00", help="HH:MM the task appears each day")
+    rt.add_argument("--weekdays", default="", help="e.g. 0,1,2,3,4 for Mon-Fri; empty = every day")
+    rt.add_argument("--minutes", type=int, default=5)
+    rt.add_argument("--category", default="general")
+    rt.add_argument("--blocker", action="store_true")
+    rt.add_argument("--location", default="anywhere", choices=["home_only", "anywhere", "on_the_go"])
+    rt.set_defaults(func=cmd_routine)
+    st = sub.add_parser("setting")
+    st.add_argument("key", help="e.g. default_walk_buffer_minutes")
+    st.add_argument("value", nargs="?", help="leave out to just show the current value")
+    st.set_defaults(func=cmd_setting)
     w = sub.add_parser("watch")
     w.add_argument("--days", type=int, default=14)
     w.add_argument("--sync-minutes", type=int, default=5)

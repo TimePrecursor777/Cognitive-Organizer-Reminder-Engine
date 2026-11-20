@@ -165,3 +165,23 @@ def test_http_done_stays_visible_and_bulk_actions(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_http_quick_capture(tmp_path):
+    server, url = _serve(tmp_path, None)
+    h = {"X-CORE-Panel": "1"}
+    try:
+        assert _call(url + "/api/capture", "POST", body={"text": "x"})[0] == 403
+        assert _call(url + "/api/capture", "POST", h, {"text": "  "})[0] == 400
+        code, body = _call(url + "/api/capture", "POST", h, {"text": "Feed cats ~3m !leave #chore"})
+        assert code == 200 and "finish before leaving" in json.loads(body)["summary"]
+        code, body = _call(url + "/api/task/add", "POST", h, {"title": "Pack", "minutes": 10, "blocker": True, "priority": 1})
+        assert code == 200
+        tasks = json.loads(_call(url + "/api/state")[1])["tasks"]["someday"]
+        cats = next(t for t in tasks if t["title"] == "Feed cats")
+        assert (cats["minutes"], cats["blocker"], cats["category"], cats["location"]) == (3, True, "chore", "home_only")
+        pack = next(t for t in tasks if t["title"] == "Pack")
+        assert (pack["minutes"], pack["priority"], pack["blocker"]) == (10, 1, True)
+    finally:
+        server.shutdown()
+        server.server_close()
