@@ -6,6 +6,7 @@
     python -m core next       show the next event and its countdown
     python -m core check      find events that overlap or are too close together
     python -m core panel      open the control panel in your browser
+    python -m core task       add / list / done / delete tasks (things not on your calendar)
     python -m core watch      keep running: sync every 5 min and print reminders when due
 """
 import argparse
@@ -13,7 +14,7 @@ import sys
 import time as _time
 from datetime import datetime, timedelta
 
-from . import rules, schedule
+from . import rules, schedule, tasks
 from .config import data_dir, db_path
 from .store import Store
 
@@ -84,6 +85,41 @@ def cmd_panel(args):
     panel.run(port=args.port, open_browser=not args.no_browser, sync_minutes=args.sync_minutes)
 
 
+def cmd_task(args):
+    store = Store(db_path())
+    now = _now()
+    if args.action == "add":
+        if not args.arg:
+            raise ValueError('Give the task a name, for example: task add "Essay" --due 2026-12-04 --split')
+        from .panel import add_task
+        task_id = add_task(store, args.arg, args.due or "", args.split, now)
+        steps = [t for t in store.tasks() if t.parent_id == task_id]
+        print(f"Added task {task_id}: {args.arg}")
+        for t in steps:
+            print(f"   step {t.id}: {t.title}  (by {t.due:%a %d %b})")
+        if args.split and not steps:
+            print("   (No steps added: needs a due date at least 3 days away.)")
+    elif args.action == "list":
+        groups = tasks.group_tasks(store.tasks(), now)
+        titles = {"overdue": "OVERDUE", "today": "TODAY", "upcoming": "UPCOMING", "someday": "SOMEDAY"}
+        if not any(groups.values()):
+            print('No tasks. Add one with: task add "Essay" --due 2026-12-04')
+        for name, items in groups.items():
+            if items:
+                print(titles[name])
+                for t in items:
+                    due = f"  (due {t.due:%a %d %b %H:%M})" if t.due else ""
+                    step = "   - " if t.parent_id else "  "
+                    print(f"{step}[{t.id}] {t.title}{due}")
+    else:
+        if not (args.arg or "").isdigit():
+            raise ValueError(f"Say which task number: task {args.action} 3  (numbers are in `task list`).")
+        task_id = int(args.arg)
+        ok = (store.set_task_done(task_id, True, now) if args.action == "done"
+              else store.delete_task(task_id))
+        print(("Done." if args.action == "done" else "Deleted.") if ok else f"No task with number {task_id}.")
+
+
 def cmd_watch(args):
     store = Store(db_path())
     last_sync = datetime.min.replace(tzinfo=_now().tzinfo)
@@ -97,7 +133,9 @@ def cmd_watch(args):
             except Exception as exc:  # keep going offline with the local copy
                 print(f"Sync failed ({exc}); using saved events.")
             last_sync = now
-        for r in rules.due_reminders(store.events(), last_check, now):
+        due = rules.due_reminders(store.events(), last_check, now)
+        due += [r for r in tasks.reminders_for_tasks(store.tasks()) if last_check < r.at <= now]
+        for r in sorted(due, key=lambda r: r.at):
             key = rules.reminder_key(r)
             if not store.is_acknowledged(key):
                 print(f"\a{now:%H:%M}  REMINDER: {r.message}")
@@ -122,6 +160,12 @@ def main(argv=None):
     pn.add_argument("--no-browser", action="store_true", help="don't open the browser automatically")
     pn.add_argument("--sync-minutes", type=int, default=5, help="auto-sync interval; 0 turns it off")
     pn.set_defaults(func=cmd_panel)
+    tk = sub.add_parser("task")
+    tk.add_argument("action", choices=["add", "list", "done", "delete"])
+    tk.add_argument("arg", nargs="?", help="add: the task name. done / delete: the task number")
+    tk.add_argument("--due", help="YYYY-MM-DD or YYYY-MM-DD HH:MM (a date alone means 5 PM)")
+    tk.add_argument("--split", action="store_true", help="split a big task into steps before its due date")
+    tk.set_defaults(func=cmd_task)
     w = sub.add_parser("watch")
     w.add_argument("--days", type=int, default=14)
     w.add_argument("--sync-minutes", type=int, default=5)
@@ -129,7 +173,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         args.func(args)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(exc, file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:

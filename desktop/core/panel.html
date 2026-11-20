@@ -48,6 +48,16 @@
   .gap { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 13px; }
   .gap input { width: 64px; font: inherit; padding: 4px 6px; border-radius: 6px;
                border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .addform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .addform input[type=text] { flex: 1 1 220px; }
+  .addform input { font: inherit; padding: 7px 10px; border-radius: 8px;
+                   border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .addform label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 5px; }
+  .grouphead { margin: 14px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .grouphead.overdue { color: var(--bad); } .grouphead.today { color: var(--warn); } .grouphead.upcoming, .grouphead.someday { color: var(--muted); }
+  .task input[type=checkbox] { width: 18px; height: 18px; flex: none; }
+  .task .x { border: 0; background: none; color: var(--muted); padding: 2px 8px; font-size: 18px; line-height: 1; }
+  .task .step { margin-left: 18px; }
   #msg { font-size: 13px; color: var(--muted); }
   #msg.error { color: var(--bad); }
 </style>
@@ -79,6 +89,19 @@
   <section class="card">
     <h2>Reminders needing you</h2>
     <div id="active"></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Tasks</h2>
+    <form id="addTask" class="addform">
+      <input id="taskTitle" type="text" placeholder="Add a task, e.g. Chemistry essay" required>
+      <input id="taskDate" type="date" title="Due date">
+      <input id="taskTime" type="time" title="Due time (optional, default 5 PM)">
+      <label><input id="taskSplit" type="checkbox"> Split into steps</label>
+      <button class="primary" type="submit">Add</button>
+    </form>
+    <div class="muted" style="font-size:13px">Steps are spread out before the due date, and need a due date at least 3 days away.</div>
+    <div id="tasks"></div>
   </section>
 
   <section class="card">
@@ -124,6 +147,7 @@ function drawRing(leds, fraction, minutesLeft) {
 function render(s) {
   const n = s.next;
   drawRing(s.leds, n ? n.fraction : 0, n ? n.minutes_left : null);
+  renderTasks(s.tasks || {});
   $("nextTitle").textContent = n ? n.title : "Nothing coming up";
   $("nextWhen").textContent = n ? fmt(n.start) : "Press Sync now if you expected events.";
   $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` : "";
@@ -145,6 +169,21 @@ function render(s) {
       <div class="muted" style="font-size:13px">${e.all_day ? new Date(e.start).toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"}) + " · all day" : span(e.start, e.end)}</div></div>
       ${e.flags.map(f => `<span class="tag ${f}">${f === "overlap" ? "overlap" : "too close"}</span>`).join(" ")}</div>`).join("")
     : `<div class="muted">No upcoming events.</div>`;
+}
+
+const GROUPS = [["overdue", "Overdue"], ["today", "Today"], ["upcoming", "Upcoming"], ["someday", "Someday"]];
+function renderTasks(groups) {
+  let html = "";
+  for (const [key, label] of GROUPS) {
+    const items = groups[key] || [];
+    if (!items.length) continue;
+    html += `<div class="grouphead ${key}">${label}</div>` + items.map(t => `
+      <div class="row task"><input type="checkbox" data-done="${t.id}" aria-label="Mark done">
+        <div class="grow ${t.parent_title ? "step" : ""}"><div class="title">${esc(t.title)}</div>
+          <div class="muted" style="font-size:13px">${t.parent_title ? "Step of " + esc(t.parent_title) + (t.due ? " · " : "") : ""}${t.due ? "due " + fmt(t.due) : (t.parent_title ? "" : "no due date")}</div></div>
+        <button class="x" data-del="${t.id}" title="Delete" aria-label="Delete">×</button></div>`).join("");
+  }
+  $("tasks").innerHTML = html || `<div class="muted" style="margin-top:10px">No tasks yet. Add your first one above.</div>`;
 }
 
 function say(text, error) { $("msg").textContent = text; $("msg").className = error ? "error" : ""; }
@@ -178,6 +217,26 @@ $("active").onclick = async ev => {
   load();
 };
 $("gap").onchange = load;
+
+$("addTask").onsubmit = async ev => {
+  ev.preventDefault();
+  const date = $("taskDate").value, time = $("taskTime").value;
+  try {
+    await post("/api/task/add", {title: $("taskTitle").value, due: date ? (time ? `${date} ${time}` : date) : "",
+                                 split: $("taskSplit").checked});
+    $("addTask").reset(); say("Task added");
+  } catch (e) { say(e.message, true); }
+  load();
+};
+$("tasks").onclick = async ev => {
+  const d = ev.target.dataset || {};
+  try {
+    if (d.done) await post("/api/task/done", {id: Number(d.done), done: true});
+    else if (d.del) await post("/api/task/delete", {id: Number(d.del)});
+    else return;
+  } catch (e) { say(e.message, true); }
+  load();
+};
 
 load();
 setInterval(load, 5000);
