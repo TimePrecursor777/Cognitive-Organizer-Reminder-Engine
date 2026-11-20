@@ -89,3 +89,21 @@ All-day events are ignored. Run `sync` first so it checks your latest calendar. 
 pip install pytest
 python -m pytest tests
 ```
+
+## Task details, routines and settings
+
+Tasks can now carry the details the departure planner needs:
+
+    python -m core task add "Feed cats" --minutes 3 --blocker --location home_only --category chore
+
+`--blocker` means "must be finished before I leave home". `--priority 1|2|3` (1 = high), `--anchor` marks a hard departure such as a bus.
+
+Daily routines create their task each day once their time has passed:
+
+    python -m core routine add "Feed cats" --time 07:30 --minutes 3 --blocker
+    python -m core routine list
+    python -m core routine add "Uni bag" --time 07:00 --weekdays 0,1,2,3,4
+
+Settings (the walk buffer is 8 minutes unless you change it):
+
+    python -m core setting default_walk_buffer_minutes 10

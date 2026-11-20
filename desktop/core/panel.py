@@ -48,6 +48,7 @@ def active_reminders(store: Store, now: datetime) -> list[rules.Reminder]:
 
 
 def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_GAP) -> dict:
+    store.generate_routine_tasks(now)  # today's routine chores appear on first look
     events = store.events()
     issues = schedule.issues_since(events, now, min_gap)
     flags: dict[str, set[str]] = {}
@@ -95,7 +96,10 @@ def tasks_state(store: Store, now: datetime) -> dict:
 
     def view(t):
         return {"id": t.id, "title": t.title, "due": _iso(t.due) if t.due else None,
-                "parent_title": titles.get(t.parent_id)}
+                "parent_title": titles.get(t.parent_id), "priority": t.priority,
+                "minutes": t.estimated_minutes, "category": t.category,
+                "blocker": t.departure_blocker, "location": t.location_context,
+                "anchor": t.is_anchor}
 
     groups = {name: [view(t) for t in items]
               for name, items in tasks.group_tasks([t for t in everything], now).items()}
@@ -127,16 +131,35 @@ def bulk_task_action(store: Store, ids: list[int], action: str, now: datetime) -
     return changed
 
 
-def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime) -> int:
+def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime, **fields) -> int:
+    """`fields` are the optional extras: priority, estimated_minutes, category,
+    departure_blocker, location_context, is_anchor."""
     title = title.strip()
     if not title:
         raise ValueError("Give the task a name.")
     due = tasks.parse_due(due_text, now)
-    task_id = store.add_task(title, due, now)
+    task_id = store.add_task(title, due, now, **fields)
     if split and due:
         for step_title, step_due in tasks.suggest_steps(title, due, now):
             store.add_task(step_title, step_due, now, parent_id=task_id)
     return task_id
+
+
+def task_fields(body: dict) -> dict:
+    """Pick the optional task fields out of a request body, ignoring anything else."""
+    fields = {}
+    if body.get("priority") not in (None, ""):
+        fields["priority"] = int(body["priority"])
+    if body.get("minutes") not in (None, ""):
+        fields["estimated_minutes"] = int(body["minutes"])
+    if body.get("category"):
+        fields["category"] = str(body["category"])
+    if body.get("location"):
+        fields["location_context"] = str(body["location"])
+    for key, name in (("blocker", "departure_blocker"), ("anchor", "is_anchor")):
+        if body.get(key):
+            fields[name] = True
+    return fields
 
 
 def sync_now(store: Store) -> int:
@@ -210,7 +233,8 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
             if self.path == "/api/task/add":
                 try:
                     task_id = add_task(store, str(body.get("title", "")), str(body.get("due", "")),
-                                       bool(body.get("split")), _now())
+                                       bool(body.get("split")), _now(),
+                                       **task_fields(body))
                 except ValueError as exc:
                     return self._json(400, {"error": str(exc)})
                 return self._json(200, {"id": task_id})
