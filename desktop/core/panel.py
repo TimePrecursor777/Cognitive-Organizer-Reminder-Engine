@@ -291,6 +291,11 @@ def _timetable():
     return tt if tt.is_loaded() else None
 
 
+def _key_looks_right(key: str | None) -> bool:
+    """Google API keys start with "AIza" and are 39 characters. Lets the panel warn about a wrong paste."""
+    return bool(key) and key.startswith("AIza") and len(key) == 39 and " " not in key
+
+
 def setup_state(store: Store, timetable=None) -> dict:
     """Everything the Routines and bus tab shows."""
     tt = timetable if timetable is not None else _timetable()
@@ -306,7 +311,7 @@ def setup_state(store: Store, timetable=None) -> dict:
         "routines": [{"id": r.id, "title": r.title, "time": r.trigger_time, "minutes": r.estimated_minutes,
                       "weekdays": r.weekdays, "blocker": r.departure_blocker} for r in store.routines()],
         "settings": {"walk": store.walk_buffer_minutes(), "cushion": store.bus_cushion_minutes()},
-        "maps": {"has_key": bool(store.get_setting("maps_api_key")), "home": store.get_setting("home_address") or "",
+        "maps": {"has_key": bool(store.get_setting("maps_api_key")), "key_ok": _key_looks_right(store.get_setting("maps_api_key")), "home": store.get_setting("home_address") or "",
                  "region": store.get_setting("maps_region_hint") or ""},
         "bus": {"loaded": tt is not None,
                 "home": {"id": home, "name": stop_name(home)} if home else None,
@@ -353,6 +358,8 @@ def setup_action(store: Store, path: str, body: dict, timetable=None) -> dict:
         # Only fill in what was sent; an empty key box means "keep the key I already have".
         for field, key, limit in (("home", "home_address", 200), ("region", "maps_region_hint", 100), ("key", "maps_api_key", 200)):
             value = str(body.get(field) or "").strip()
+            if field == "key" and value and not _key_looks_right(value):
+                raise ValueError("That doesn't look like a Google API key. It should start with AIza and be 39 characters, with no spaces or quotes.")
             if field == "key" and body.get("clear_key"):
                 store.set_setting(key, "")
             elif value or field != "key":

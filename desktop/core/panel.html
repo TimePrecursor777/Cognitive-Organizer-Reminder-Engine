@@ -444,7 +444,7 @@
       <form id="mapsForm" class="srow">
         <input id="mHome" placeholder="Home address" maxlength="200" style="flex:1 1 260px">
         <input id="mRegion" placeholder="Area, e.g. Hamilton, New Zealand" maxlength="100">
-        <input id="mKey" type="password" placeholder="API key" autocomplete="off" maxlength="200">
+        <input id="mKey" type="text" name="core-maps-key" placeholder="API key" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" style="-webkit-text-security: disc; text-security: disc">
         <button class="primary" type="submit">Save</button>
         <button id="mTest" type="button">Test</button>
         <button id="mClear" type="button" hidden>Remove key</button>
@@ -1048,7 +1048,8 @@ function renderSetup() {
   const m = d.maps;
   if (document.activeElement !== $("mHome")) $("mHome").value = m.home;
   if (document.activeElement !== $("mRegion")) $("mRegion").value = m.region;
-  $("mKey").placeholder = m.has_key ? "API key saved (type to replace)" : "API key"; $("mClear").hidden = !m.has_key;
+  $("mKey").placeholder = m.has_key ? (m.key_ok ? "API key saved (type to replace)" : "Saved key looks wrong: remove it and paste again") : "API key";
+  $("mMsg").textContent = m.has_key && !m.key_ok ? "The saved key doesn't look like a Google API key (it should start with AIza and be 39 characters). Press Remove key, then paste it again." : $("mMsg").textContent; $("mClear").hidden = !m.has_key;
   for (const [id, v] of [["sWalk", d.settings.walk], ["sCush", d.settings.cushion]]) if (document.activeElement !== $(id)) $(id).value = v;
 }
 async function setupPost(path, body, ok) {

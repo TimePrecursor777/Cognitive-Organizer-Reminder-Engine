@@ -397,11 +397,13 @@ def test_maps_settings_and_lookup(tmp_path):
     from core import maps
     store = make_store(tmp_path, [])
     assert maps.trip_minutes(store, "gym") is None  # off until set up
-    panel.setup_action(store, "/api/maps", {"home": "1 Example St", "region": "Hamilton, New Zealand", "key": "K123"}, FakeTimetable())
+    panel.setup_action(store, "/api/maps", {"home": "1 Example St", "region": "Hamilton, New Zealand", "key": "AIza" + "x" * 35}, FakeTimetable())
     st = panel.setup_state(store, FakeTimetable())["maps"]
-    assert st == {"has_key": True, "home": "1 Example St", "region": "Hamilton, New Zealand"} and "K123" not in str(st)
+    assert st == {"has_key": True, "key_ok": True, "home": "1 Example St", "region": "Hamilton, New Zealand"} and "xxxx" not in str(st)
     panel.setup_action(store, "/api/maps", {"home": "1 Example St", "region": "", "key": ""}, FakeTimetable())  # blank keeps key
-    assert store.get_setting("maps_api_key") == "K123"
+    assert store.get_setting("maps_api_key") == "AIza" + "x" * 35
+    with pytest.raises(ValueError):  # a password autofilled into the box must not be saved as the key
+        panel.setup_action(store, "/api/maps", {"home": "x", "key": "my Google password"}, FakeTimetable())
     sent = {}
 
     def fake_post(body, key):
@@ -410,7 +412,7 @@ def test_maps_settings_and_lookup(tmp_path):
 
     store.set_setting("maps_region_hint", "Hamilton, New Zealand")
     assert maps.trip_minutes(store, "gym", post=fake_post) == 22
-    assert sent["body"]["destination"]["address"] == "gym, Hamilton, New Zealand" and sent["key"] == "K123"
+    assert sent["body"]["destination"]["address"] == "gym, Hamilton, New Zealand" and sent["key"] == "AIza" + "x" * 35
     assert sent["body"]["travelMode"] == "TRANSIT" and sent["body"]["departureTime"].endswith("Z")
     assert maps.trip_minutes(store, "x", post=lambda b, k: {}) is None
     calls = []
