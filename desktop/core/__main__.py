@@ -7,6 +7,7 @@
     python -m core check      find events that overlap or are too close together
     python -m core panel      open the control panel in your browser
     python -m core task       add / list / done / archive / delete tasks (things not on your calendar)
+    python -m core now        what to do next and when to leave
     python -m core capture    quick add with tags: Feed cats ~3m !leave #chore
     python -m core routine    add / list / delete daily routines
     python -m core setting    show or change a setting (walk buffer, etc.)
@@ -132,6 +133,20 @@ def cmd_task(args):
         print(message if run() else f"No task with number {task_id}.")
 
 
+def cmd_now(_args):
+    from . import runway
+    store = Store(db_path())
+    now = _now()
+    r = runway.compute(store.tasks(), store.events(), now, store.walk_buffer_minutes())
+    print(r.label)
+    if r.anchor:
+        print(f"Departure: {r.anchor.title} at {r.anchor.at.astimezone():%a %H:%M}; "
+              f"out the door by {r.door.astimezone():%H:%M}; prep {r.prep_minutes}m")
+    if r.warning:
+        print(r.warning)
+    print("Do next:", f"{r.top.title} [{r.top.estimated_minutes}m]" if r.top else "nothing")
+
+
 def cmd_capture(args):
     from .panel import capture_task
     store = Store(db_path())
@@ -223,6 +238,7 @@ def main(argv=None):
     tk.add_argument("--location", default="anywhere", choices=["home_only", "anywhere", "on_the_go"])
     tk.add_argument("--anchor", action="store_true", help="a hard departure like a bus or appointment")
     tk.set_defaults(func=cmd_task)
+    sub.add_parser("now", help="what to do next, and how long until you must leave").set_defaults(func=cmd_now)
     cp = sub.add_parser("capture", help='quick add, e.g. capture Feed cats ~3m !leave #chore')
     cp.add_argument("text", nargs="+")
     cp.set_defaults(func=cmd_capture)
