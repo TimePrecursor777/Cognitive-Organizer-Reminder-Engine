@@ -7,79 +7,114 @@
 <style>
   :root {
     --bg: #f4f5f7; --card: #ffffff; --text: #1b1f27; --muted: #667085; --line: #e3e6eb;
-    --accent: #3b6cf6; --ok: #1f9d55; --warn: #d98a00; --bad: #d92d3a; --off: #d5d9e0;
+    --accent: #3b6cf6; --orange: #f57c00; --ok: #1f9d55; --warn: #d98a00; --bad: #d92d3a; --off: #d5d9e0;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #12151b; --card: #1b2029; --text: #e8ebf0; --muted: #9aa4b2; --line: #2a303b;
-      --accent: #6b8cff; --ok: #3ecf7d; --warn: #f0a92e; --bad: #ff6470; --off: #2c3340;
+      --accent: #6b8cff; --orange: #ff9a3d; --ok: #3ecf7d; --warn: #f0a92e; --bad: #ff6470; --off: #2c3340;
     }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #top { position: sticky; top: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--line);
+  #top { position: fixed; top: 0; left: 0; right: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--line);
          box-shadow: 0 2px 8px rgba(0,0,0,.06); }
   header { display: flex; align-items: center; gap: 12px; padding: 8px 20px; }
   header h1 { font-size: 18px; margin: 0; letter-spacing: .06em; }
   header .sub { color: var(--muted); font-size: 13px; }
   header .spacer { flex: 1; }
-  header select { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px;
-                  border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .menuwrap { position: relative; }
+  #menuBtn { padding: 6px 11px; font-size: 18px; line-height: 1; position: relative; }
+  #menuBtn .dot { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%;
+                  background: var(--bad); display: none; }
+  #menuBtn.alert .dot { display: block; }
+  #menu { display: none; position: absolute; right: 0; top: 100%; margin-top: 6px; min-width: 230px; z-index: 20;
+          background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px;
+          box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+  #menu.on { display: block; }
+  #menu .item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px; }
+  #menu .item:hover { background: var(--bg); }
+  #menu .item.sel::after { content: " ✓"; color: var(--accent); }
+  #menu .sep { margin: 6px 6px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  #menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text);
+           padding: 16px 18px; width: min(520px, 92vw); }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .tasksearch { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; width: 100%; margin-top: 8px;
+                border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  #tasks { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+  #events { max-height: 60vh; overflow-y: auto; }
   button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text);
            border-radius: 8px; padding: 7px 14px; cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button:disabled { opacity: .55; cursor: default; }
 
-  /* The strip that stays at the top while you scroll */
-  #bar { display: flex; gap: 10px; padding: 0 20px 10px; max-width: 1040px; margin: 0 auto; }
-  .tile { flex: 1 1 0; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px;
-          background: var(--bg); display: flex; align-items: center; gap: 10px; }
-  .tile .lab { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
-  .tile .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tile .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The strip that stays at the top while you scroll: big at the top of the page, smaller once you scroll */
+  /* --p is 0 (big, at the top of the page) or 1 (slim, once scrolled) and eases between the two */
+  @property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+  :root { --p: 0; transition: --p .28s ease; }
+  #topSpace { height: 270px; }  /* keeps the page below the fixed bar; set from the big bar's real height */
+  #bar { display: flex; justify-content: center; gap: 12px; margin: 0 auto;
+         padding: 4px 20px calc(12px - 4px * var(--p)); }
+  .tile { --r: calc(100px - 54px * var(--p));
+          position: relative; flex: 0 1 calc(300px + 60px * var(--p)); min-width: 0; text-align: center;
+          border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+          display: flex; flex-direction: column; justify-content: center; gap: 2px;
+          min-height: calc(var(--r) + 14px);
+          padding: calc(12px - 5px * var(--p) + (var(--r) + 6px) * (1 - var(--p)))
+                   calc(16px - 4px * var(--p)) calc(12px - 5px * var(--p))
+                   calc(16px - 4px * var(--p) + (var(--r) + 10px) * var(--p)); }
+  .tile.noring { padding-top: calc(12px - 5px * var(--p)); padding-left: calc(16px - 4px * var(--p)); }
+  .tile > svg { position: absolute; width: var(--r); height: var(--r);
+                left: calc((50% - var(--r) / 2) * (1 - var(--p)) + 12px * var(--p));
+                top: calc(12px - 5px * var(--p)); }
+  .tile .lab { font-size: calc(12px - 1px * var(--p)); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .tile .t { font-weight: 600; font-size: calc(22px - 7px * var(--p)); line-height: 1.2;
+             overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .tile .sub { font-size: calc(14px - 2px * var(--p)); color: var(--muted); overflow-wrap: anywhere; }
   .tile .sub.warn { color: var(--bad); font-weight: 600; }
   .tile > div { min-width: 0; }
-  .tile svg { width: 46px; height: 46px; flex: none; }
-  #focusOn { display: none; text-align: center; padding: 2px 20px 10px; font-size: 16px; }
-  #focusOn b { font-weight: 600; }
-  #focusOn.warn { color: var(--bad); }
+  #tNeeds { display: none; }  /* Needing Input only appears as its own card, when something needs you */
 
-  main { max-width: 1040px; margin: 0 auto; padding: 16px 16px 40px; display: grid; gap: 16px; }
+  main { max-width: 1500px; margin: 0 auto; padding: 16px 16px 40px; display: grid; gap: 16px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px;
           min-width: 0; align-self: start; }
   .card h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
   #cardNext { grid-area: next; } #runwayCard { grid-area: focus; } #needsCard { grid-area: needs; }
-  #tasksCard { grid-area: tasks; } #schedCard { grid-area: sched; } #eventsCard { grid-area: events; }
+  #tasksCard { grid-area: tasks; } #eventsCard { grid-area: events; }
+  #needsCard.empty { display: none; }
+  #needsCard { border-color: var(--warn); }
 
   /* Single column (default): Next up and Focus live in the top strip */
-  body[data-layout="single"] main { grid-template-columns: 1fr;
-    grid-template-areas: "needs" "tasks" "sched" "events"; }
-  body[data-layout="single"] #cardNext, body[data-layout="single"] #runwayCard,
-  body[data-layout="single"] #tNeeds { display: none; }
-  body[data-layout="single"] #needsCard.empty { display: none; }
+  body[data-layout="single"] main { max-width: 1040px; grid-template-columns: 1fr;
+    grid-template-areas: "needs" "tasks" "events"; }
+  body[data-layout="single"] #cardNext, body[data-layout="single"] #runwayCard { display: none; }
 
-  /* Two columns: Focus on: strip on top, Focus + Needing Input left, the rest right */
-  body[data-layout="two"] main { grid-template-columns: 1fr 1fr;
-    grid-template-areas: "focus next" "needs tasks" "needs sched" "needs events"; }
-  body[data-layout="two"] #bar { display: none; }
-  body[data-layout="two"] #focusOn { display: block; }
+  /* Two columns: Next up and Focus on the left, Tasks and Coming up on the right (wider) */
+  body[data-layout="two"] main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    grid-template-areas: "next tasks" "focus tasks" "needs tasks" "events tasks";
+    grid-template-rows: auto auto auto 1fr; }
+  body[data-layout="two"] #eventsCard { grid-area: events; }
 
-  /* Grid: three tiles on top, Tasks big on the left, the rest on the right */
-  body[data-layout="grid"] main { grid-template-columns: 1.5fr 1fr;
-    grid-template-areas: "needs needs" "tasks sched" "tasks events"; }
+  /* Grid: Tasks big on the left, Coming up on the right */
+  body[data-layout="grid"] main { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    grid-template-areas: "needs needs" "tasks events"; }
   body[data-layout="grid"] #cardNext, body[data-layout="grid"] #runwayCard { display: none; }
-  body[data-layout="grid"] #needsCard.empty { display: none; }
 
   @media (max-width: 760px) {
     body main { grid-template-columns: 1fr; grid-template-areas: none; }
     body main .card { grid-area: auto; }
-    #bar { flex-wrap: wrap; padding: 0 12px 8px; }
+    #bar { flex-wrap: wrap; padding: 4px 12px 8px; }
     header { padding: 8px 12px; }
     header .sub { display: none; }
-    body[data-layout="two"] #bar { display: none; }
   }
 
+  .nextgrid { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; }
+  .nextgrid svg { width: 150px; height: 150px; }
+  .nextcol.right { text-align: right; font-size: 14px; }
+  @media (max-width: 1000px) { .nextgrid { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+    .nextcol.right { text-align: center; } }
   .ringbox { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
   .ringbox svg { width: 170px; height: 170px; flex: none; }
   .big { font-size: 22px; font-weight: 600; }
@@ -97,6 +132,10 @@
                border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .addform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
   .addform input[type=text] { flex: 1 1 220px; }
+  .promptrow { flex: 1 1 100%; display: flex; gap: 8px; }
+  #captureText { flex: 1 1 auto !important; min-width: 0; padding: 11px 12px; font-size: 16px; }
+  #quickPick, #tagPick { flex: 1 1 0; min-width: 140px; width: 0; }
+  #sendBtn { padding: 0 20px; font-size: 15px; }
   .addform input, .addform select { font: inherit; padding: 7px 10px; border-radius: 8px;
                    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .addform label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 5px; }
@@ -114,9 +153,12 @@
   .datewrap input[type=text] { width: 120px; }
   .iconbtn { padding: 6px 8px; display: flex; align-items: center; }
   .iconbtn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+  input[type=time]::-webkit-calendar-picker-indicator { display: none; }
+  #taskTime { width: 118px; }
   .hiddenpicker { position: absolute; left: 0; bottom: 0; width: 0; height: 0; opacity: 0;
                   border: 0; padding: 0; pointer-events: none; }
-  #bulkbar { display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0 4px; }
+  .listtools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  #bulkbar { display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0; }
   #bulkbar.on { display: flex; }
   .grouphead.done, .grouphead.archived { color: var(--muted); }
   .row.done .title { text-decoration: line-through; color: var(--muted); }
@@ -128,45 +170,52 @@
 </style>
 </head>
 <body>
+<div id="topSpace"></div>
 <div id="top">
 <header>
   <h1>CORE</h1>
   <span class="sub">control panel</span>
   <span class="spacer"></span>
   <span id="msg"></span>
-  <select id="layout" aria-label="Layout">
-    <option value="single">Single column</option>
-    <option value="two">Two columns</option>
-    <option value="grid">Grid</option>
-  </select>
   <button id="sync" class="primary">Sync now</button>
+  <div class="menuwrap">
+    <button id="menuBtn" type="button" aria-label="Menu" aria-haspopup="true">☰<span class="dot"></span></button>
+    <div id="menu" role="menu">
+      <button class="item" id="openSched" type="button">Schedule check <span class="muted" id="schedNote"></span></button>
+      <hr>
+      <div class="sep">Layout style</div>
+      <button class="item" data-layout="single" type="button">Single column</button>
+      <button class="item" data-layout="two" type="button">Two columns</button>
+      <button class="item" data-layout="grid" type="button">Grid</button>
+    </div>
+  </div>
 </header>
 <div id="bar">
   <div class="tile" id="tNext">
     <svg id="ringS" viewBox="0 0 200 200" role="img" aria-label="Countdown ring"></svg>
     <div><div class="lab">Next up</div><div class="t" id="sNextTitle">…</div><div class="sub" id="sNextLeft"></div></div>
   </div>
-  <div class="tile" id="tFocus">
+  <div class="tile noring" id="tFocus">
     <div><div class="lab">Focus</div><div class="t" id="sFocusTop">…</div><div class="sub" id="sFocusSub"></div></div>
   </div>
-  <div class="tile" id="tNeeds">
-    <div><div class="lab">Needing Input</div><div class="t" id="sNeeds">…</div></div>
-  </div>
 </div>
-<div id="focusOn">Focus on: <b id="focusOnText">…</b></div>
 </div>
 <main>
   <section class="card" id="cardNext">
     <h2>Next up</h2>
-    <div class="ringbox">
-      <svg id="ring" viewBox="0 0 200 200" role="img" aria-label="Countdown ring"></svg>
-      <div>
+    <div class="nextgrid">
+      <div class="nextcol">
         <div id="nextTitle" class="big">…</div>
         <div id="nextWhen" class="muted"></div>
         <div id="nextLeft"></div>
       </div>
+      <svg id="ring" viewBox="0 0 200 200" role="img" aria-label="Countdown ring"></svg>
+      <div class="nextcol right">
+        <div id="nextEnds" class="muted"></div>
+        <div id="nextLen" class="muted"></div>
+        <div id="nextAfter" class="muted"></div>
+      </div>
     </div>
-    <div class="muted" style="margin-top:10px;font-size:13px">The ring empties during the last hour.</div>
   </section>
 
   <section class="card" id="runwayCard">
@@ -183,16 +232,12 @@
   </section>
 
   <section class="card" id="tasksCard">
-    <div class="cardhead"><h2>Tasks</h2><button id="selToggle" class="small" type="button">Select</button></div>
-    <div id="bulkbar">
-      <span id="selCount" class="muted">0 selected</span>
-      <button class="small" data-bulk="done" type="button">Mark done</button>
-      <button class="small" data-bulk="archive" type="button">Archive</button>
-      <button class="small" data-bulk="restore" type="button">Restore</button>
-      <button class="small danger" data-bulk="delete" id="bulkDelete" type="button">Delete</button>
-    </div>
+    <div class="cardhead"><h2>Tasks</h2></div>
     <form id="capture" class="addform">
-      <input id="captureText" type="text" autocomplete="off" placeholder="Just type it: I have to deliver metal before my 4pm appointment   ·   or tags: Feed cats ~3m !leave">
+      <div class="promptrow">
+        <input id="captureText" type="text" autocomplete="off" placeholder="Just type it: I have to deliver metal before my 4pm appointment  (or tags: Feed cats ~3m !leave)">
+        <button id="sendBtn" class="primary" type="submit" title="Send this to CORE's AI (Enter does the same)">Send prompt</button>
+      </div>
       <select id="quickPick" aria-label="Quick pick: ready-made tasks">
         <option value="">Quick pick…</option>
         <optgroup id="quickRecent" label="Recent"></optgroup>
@@ -225,6 +270,9 @@
         <optgroup label="Before leaving">
           <option value="!leave">!leave (do before leaving home)</option>
         </optgroup>
+        <optgroup label="Steps">
+          <option value="!split">!split (break into steps before the due date)</option>
+        </optgroup>
         <optgroup label="Priority">
           <option value="!high">!high</option>
           <option value="!low">!low</option>
@@ -250,29 +298,18 @@
           <option value="@wintec 9am">bus to Wintec for 9am</option>
         </optgroup>
       </select>
-      <button id="sendBtn" class="primary" type="submit" title="Send this to CORE's AI (Enter does the same)">Send prompt</button>
     </form>
-    <form id="addTask" class="addform">
-      <input id="taskTitle" type="text" placeholder="Add a task, e.g. Chemistry essay" required>
-      <span class="datewrap">
-        <input id="taskDate" type="text" maxlength="10" autocomplete="off" placeholder="Due: 5/12/26" title="Type day/month/year (5/12, 5/12/26, friday, tomorrow) or use the calendar">
-        <button id="pickDate" class="iconbtn" type="button" title="Pick from a calendar" aria-label="Pick a date from a calendar">
-          <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>
-        <input id="datePicker" class="hiddenpicker" type="date" tabindex="-1" aria-hidden="true">
-      </span>
-      <input id="taskTime" type="time" title="Due time (optional, default 5 PM)">
-      <label><input id="taskSplit" type="checkbox"> Split into steps</label>
-      <button class="primary" type="submit">Add</button>
-    </form>
-    <div class="note">Steps are spread out before the due date, and need a due date at least 3 days away.</div>
+    <input id="taskSearch" class="tasksearch" type="search" placeholder="Search tasks" aria-label="Search tasks">
+    <div class="listtools"><button id="selToggle" class="small" type="button">Select</button>
+    <div id="bulkbar">
+      <span id="selCount" class="muted">0 selected</span>
+      <button class="small" data-bulk="done" type="button">Mark done</button>
+      <button class="small" data-bulk="archive" type="button">Archive</button>
+      <button class="small" data-bulk="restore" type="button">Restore</button>
+      <button class="small danger" data-bulk="delete" id="bulkDelete" type="button">Delete</button>
+    </div>
+    </div>
     <div id="tasks"></div>
-  </section>
-
-  <section class="card" id="schedCard">
-    <h2>Schedule check</h2>
-    <div id="issues"></div>
-    <div class="gap">Too close means under
-      <input id="gap" type="number" min="0" max="240" value="15"> minutes apart</div>
   </section>
 
   <section class="card" id="eventsCard">
@@ -280,6 +317,13 @@
     <div id="events"></div>
   </section>
 </main>
+
+<dialog id="schedDlg">
+  <div class="cardhead"><h2>Schedule check</h2><button class="small" id="closeSched" type="button">Close</button></div>
+  <div id="issues"></div>
+  <div class="gap">Too close means under
+    <input id="gap" type="number" min="0" max="240" value="15"> minutes apart</div>
+</dialog>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -298,28 +342,82 @@ function human(min) {
   return `${d} day${d === 1 ? "" : "s"}`;
 }
 
-function drawRing(leds, fraction, minutesLeft) {
-  const target = ["ring", "ringS"];
-  const lit = Math.round(fraction * leds);
-  const colour = minutesLeft == null ? "--off" : minutesLeft < 10 ? "--bad" : minutesLeft < 30 ? "--warn" : "--ok";
-  let out = "";
-  for (let i = 0; i < leds; i++) {
-    const a = (i / leds) * 2 * Math.PI - Math.PI / 2;
-    const x = 100 + 80 * Math.cos(a), y = 100 + 80 * Math.sin(a);
-    out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="var(${i < lit ? colour : "--off"})"/>`;
+// The ring: 60 dots, one per minute of the hour. The green dots left are the minutes left (more than an
+// hour away = a full ring). When a minute is over its dot fades out over about a second, and when the page loads
+// the dots drop away one by one, counterclockwise, down to what is left.
+const DOTS = 60, RING_IDS = ["ring", "ringS"];
+const dotEls = {};
+function buildRings() {
+  for (const id of RING_IDS) {
+    let out = "";
+    for (let i = 0; i < DOTS; i++) {
+      const a = (i / DOTS) * 2 * Math.PI - Math.PI / 2;
+      const x = (100 + 84 * Math.cos(a)).toFixed(1), y = (100 + 84 * Math.sin(a)).toFixed(1);
+      out += `<circle cx="${x}" cy="${y}" r="3.7" fill="var(--off)"/><circle class="lit" cx="${x}" cy="${y}" r="3.7" opacity="0"/>`;
+    }
+    out += `<circle class="inner" cx="100" cy="100" r="68" fill="none" stroke-width="3.7" pathLength="100"
+              transform="rotate(-90 100 100)" stroke-dasharray="0 100" opacity="0"/>`;  // last 3 minutes
+    $(id).innerHTML = out;
+    dotEls[id] = [...$(id).querySelectorAll("circle.lit")];
   }
-  target.forEach(id => { $(id).innerHTML = out; });
 }
+let ringStart = null;           // when the next event starts
+let loadAnim = performance.now();  // set once per page load; the drop-away animation runs from here
+const DROP_MS = 45;             // time per dot in the load animation, so a longer fall takes longer
+function paintRing() {
+  const left = ringStart ? Math.max(0, (ringStart - Date.now()) / 60000) : 0;
+  const target = Math.min(DOTS, left);
+  let shown = target, animating = false;
+  if (loadAnim !== null) {
+    const elapsed = performance.now() - loadAnim;
+    const fall = DOTS - elapsed / DROP_MS;           // starts full, loses one dot every DROP_MS
+    if (fall > target) { shown = fall; animating = true; } else loadAnim = null;
+  }
+  const colour = !ringStart ? "--off" : left <= 5 ? "--bad" : left <= 15 ? "--orange" : "--ok";
+  for (const id of RING_IDS) {
+    dotEls[id].forEach((c, i) => {
+      const on = i < (animating ? shown : Math.ceil(shown));
+      c.style.fill = `var(${colour})`;
+      c.style.transition = animating ? "opacity .08s linear" : (on ? "opacity .3s, fill .5s" : "opacity 1s ease-out, fill .5s");
+      c.style.opacity = on ? 1 : 0;
+    });
+  }
+  // The inner circle, over the last 3 minutes: in the first a full circle shrinks away, in the second it draws
+  // itself again, and in the third that same circle shrinks away again. All counterclockwise.
+  // Both movements go counterclockwise.
+  let pct = 0;
+  if (!animating && ringStart && left > 0 && left <= 3) pct = (left > 2 ? left - 2 : left > 1 ? 2 - left : left) * 100;
+  for (const id of RING_IDS) {
+    const inner = $(id).querySelector("circle.inner");
+    inner.style.stroke = `var(${colour})`;
+    // second minute: drawn counterclockwise (mirrored); first and last minute: shrinks counterclockwise (not mirrored)
+    inner.setAttribute("transform", left > 1 && left <= 2 ? "rotate(-90 100 100) translate(0 200) scale(1 -1)" : "rotate(-90 100 100)");
+    inner.style.transition = "stroke-dasharray 1s linear, opacity .3s";
+    inner.style.strokeDasharray = `${pct.toFixed(2)} 100`;
+    inner.style.opacity = pct > 0 ? 1 : 0;
+  }
+  if (animating) requestAnimationFrame(paintRing);
+}
+function drawRing(startIso) {
+  ringStart = startIso ? new Date(startIso) : null;
+  paintRing();
+}
+buildRings();
+setInterval(() => { if (loadAnim === null) paintRing(); }, 1000);
 
 function render(s) {
+  setTimeout(() => window.measureTop && window.measureTop(), 0);
   const n = s.next;
-  drawRing(s.leds, n ? n.fraction : 0, n ? n.minutes_left : null);
+  drawRing(n ? n.start : null);
   renderTasks(s.tasks || {});
   renderRunway(s.runway);
   $("nextTitle").textContent = n ? n.title : "Nothing coming up";
   $("nextTitle").title = n && n.source === "task" ? "A task due soon (not a calendar event)" : "";
   $("nextWhen").textContent = n ? fmt(n.start) : "Press Sync now if you expected events.";
   $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "";
+  $("nextEnds").textContent = n ? `Ends ${time(n.end)}` : "";
+  $("nextLen").textContent = n ? `${human(n.minutes_long)} long · ${n.source === "task" ? "task" : "calendar event"}` : "";
+  $("nextAfter").textContent = n && n.after ? `Then: ${n.after.title} (${fmt(n.after.start)})` : "";
   $("sNextTitle").textContent = n ? n.title : "Nothing coming up";
   $("sNextLeft").textContent = n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "Press Sync now";
 
@@ -329,8 +427,9 @@ function render(s) {
       <button data-key="${esc(a.key)}">Done</button></div>`).join("")
     : `<div class="muted">Nothing needs you right now.</div>`;
   $("needsCard").classList.toggle("empty", !s.active.length);
-  $("sNeeds").textContent = s.active.length ? `${s.active.length} waiting` : "Nothing";
 
+  $("menuBtn").classList.toggle("alert", s.issues.length > 0);
+  $("schedNote").textContent = s.issues.length ? `(${s.issues.length} to look at)` : "(all clear)";
   $("issues").innerHTML = s.issues.length ? s.issues.map(i => `
     <div class="issue"><span class="tag ${i.kind}">${i.kind === "overlap" ? `Overlap ${human(i.minutes)}` : `Too close: ${human(i.minutes)} between`}</span>
       <div style="margin-top:6px">${esc(i.first.title)} <span class="muted">${span(i.first.start, i.first.end)}</span></div>
@@ -345,7 +444,8 @@ function render(s) {
 }
 
 const GROUPS = [["overdue", "Overdue"], ["today", "Today"], ["upcoming", "Upcoming"], ["someday", "Someday"], ["done", "Done"]];
-let lastTasks = {}, selectMode = false, showArchived = false;
+let lastTasks = {}, selectMode = false, showArchived = false, search = "";
+const matches = t => !search || t.title.toLowerCase().includes(search) || (t.parent_title || "").toLowerCase().includes(search);
 const selected = new Set();
 
 function taskRow(t, kind) {
@@ -375,8 +475,6 @@ function renderRunway(r) {
   $("sFocusTop").textContent = $("runwayTop").textContent;
   $("sFocusSub").textContent = r.warning || (r.door ? `Out the door by ${fmt(r.door)}` : "No departure set");
   $("sFocusSub").className = "sub" + (r.warning ? " warn" : "");
-  $("focusOnText").textContent = $("runwayTop").textContent;
-  $("focusOn").className = r.warning ? "warn" : "";
   $("runwayInfo").textContent = r.door
     ? `Out the door by ${fmt(r.door)} · ${r.prep_minutes}m of prep before leaving`
     : "Add a departure with @bus 14:30 to see your runway.";
@@ -389,18 +487,18 @@ function renderTasks(groups) {
   for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);  // drop tasks that no longer exist
   let html = "";
   for (const [key, label] of GROUPS) {
-    const items = groups[key] || [];
+    const items = (groups[key] || []).filter(matches);
     if (!items.length) continue;
     html += `<div class="grouphead ${key}">${label}${key === "done" ? ` (${items.length})` : ""}</div>`
           + items.map(t => taskRow(t, key === "done" ? "done" : "open")).join("");
   }
-  const archived = groups.archived || [];
+  const archived = (groups.archived || []).filter(matches);
   if (archived.length) {
     html += `<button class="linkbtn" id="toggleArchived" type="button">${showArchived ? "Hide" : "Show"} archived (${archived.length})</button>`;
     if (showArchived) html += `<div class="grouphead archived">Archived</div><div class="note">Archived tasks are deleted for good after 14 days. Restore one to keep it.</div>`
                             + archived.map(t => taskRow(t, "archived")).join("");
   }
-  $("tasks").innerHTML = html || `<div class="muted" style="margin-top:10px">No tasks yet. Add your first one above.</div>`;
+  $("tasks").innerHTML = html || `<div class="muted" style="margin-top:10px">${search ? "No tasks match your search." : "No tasks yet. Add your first one above."}</div>`;
   $("selToggle").textContent = selectMode ? "Cancel" : "Select";
   $("bulkbar").classList.toggle("on", selectMode);
   $("selCount").textContent = `${selected.size} selected`;
@@ -493,16 +591,6 @@ $("capture").onsubmit = async ev => {
   finally { $("sendBtn").disabled = false; }
   load();
 };
-$("addTask").onsubmit = async ev => {
-  ev.preventDefault();
-  const date = $("taskDate").value, time = $("taskTime").value;
-  try {
-    await post("/api/task/add", {title: $("taskTitle").value, due: date ? (time ? `${date} ${time}` : date) : "",
-                                 split: $("taskSplit").checked});
-    $("addTask").reset(); say("Task added");
-  } catch (e) { say(e.message, true); }
-  load();
-};
 $("tasks").onclick = async ev => {
   const t = ev.target, d = t.dataset || {};
   try {
@@ -542,30 +630,44 @@ $("bulkbar").onclick = async ev => {
   load();
 };
 
-// Calendar button: opens the browser's date picker, limited to sensible years.
-(() => {
-  const dp = $("datePicker"), today = new Date(), pad = n => String(n).padStart(2, "0");
-  const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  dp.min = iso(today);
-  dp.max = iso(new Date(today.getFullYear() + 10, 11, 31));
-  $("pickDate").onclick = () => { try { dp.showPicker(); } catch (e) { dp.focus(); dp.click(); } };
-  dp.onchange = () => {
-    const [y, m, d] = dp.value.split("-");
-    if (y) $("taskDate").value = `${Number(d)}/${Number(m)}/${y}`;
-  };
-})();
-
-// Layout: single column (default), two columns, or grid. Remembered in this browser.
+// Menu, layout choice (remembered), schedule check window, search, and the top strip shrinking on scroll.
 (() => {
   const LAYOUTS = ["single", "two", "grid"];
   let saved = null;
   try { saved = localStorage.getItem("core-layout"); } catch (e) {}
-  const apply = v => { document.body.dataset.layout = v; $("layout").value = v; };
-  apply(LAYOUTS.includes(saved) ? saved : "single");
-  $("layout").onchange = () => {
-    apply($("layout").value);
-    try { localStorage.setItem("core-layout", $("layout").value); } catch (e) {}
+  const apply = v => {
+    document.body.dataset.layout = v;
+    document.querySelectorAll("#menu [data-layout]").forEach(b => b.classList.toggle("sel", b.dataset.layout === v));
   };
+  apply(LAYOUTS.includes(saved) ? saved : "single");
+  const menu = $("menu");
+  $("menuBtn").onclick = ev => { ev.stopPropagation(); menu.classList.toggle("on"); };
+  document.addEventListener("click", ev => { if (!menu.contains(ev.target)) menu.classList.remove("on"); });
+  menu.onclick = ev => {
+    const l = ev.target.dataset && ev.target.dataset.layout;
+    if (l) { apply(l); try { localStorage.setItem("core-layout", l); } catch (e) {} menu.classList.remove("on"); }
+  };
+  $("openSched").onclick = () => { menu.classList.remove("on"); $("schedDlg").showModal(); };
+  $("closeSched").onclick = () => $("schedDlg").close();
+  $("taskSearch").oninput = ev => { search = ev.target.value.trim().toLowerCase(); renderTasks(lastTasks); };
+  // The top strip is fixed and eases between a big and a slim size (it never changes the page layout).
+  const top = $("top"), space = $("topSpace");
+  let slim = false;
+  let bigH = 0;  // the bar's height in its big state; only measured while it really is big
+  window.measureTop = () => {
+    if (!slim && parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--p")) === 0) bigH = top.offsetHeight;
+    if (bigH) space.style.height = bigH + "px";
+  };
+  const onScroll = () => {
+    const y = window.scrollY;
+    if (!slim && y > 60) slim = true;
+    else if (slim && y < 20) slim = false;
+    else return;
+    document.documentElement.style.setProperty("--p", slim ? 1 : 0);
+  };
+  window.addEventListener("resize", window.measureTop);
+  window.addEventListener("scroll", onScroll, {passive: true});
+  window.measureTop();
 })();
 
 load();

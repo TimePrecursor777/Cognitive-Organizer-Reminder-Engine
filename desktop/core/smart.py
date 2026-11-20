@@ -12,7 +12,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from . import ai
+from . import ai, tasks
 from .parser import parse_capture
 from .store import Store
 
@@ -69,8 +69,17 @@ def _save_rule(store: Store, text: str, now: datetime, timetable=None) -> Result
     if bus:
         return bus
     task_id = store.add_task(c.title, c.due, now, **c.fields)
-    return Result(task_id, _summary(c.title, c.fields.get("estimated_minutes", 5),
-                                    c.fields.get("departure_blocker", False), c.due))
+    note = ""
+    if c.split:
+        steps = tasks.suggest_steps(c.title, c.due, now) if c.due else []
+        for step_title, step_due in steps:
+            store.add_task(step_title, step_due, now, parent_id=task_id)
+        note = (f" · split into {len(steps)} steps" if steps
+                else " · not split: it needs a due date at least 3 days away")
+    result = Result(task_id, _summary(c.title, c.fields.get("estimated_minutes", 5),
+                                      c.fields.get("departure_blocker", False), c.due))
+    result.summary += note
+    return result
 
 
 def get_client(store: Store):
@@ -92,7 +101,7 @@ def capture(store: Store, text: str, now: datetime, answers: dict | None = None,
     """Save `text` as a task. `answers` maps a place name to its one-way trip minutes."""
     text = text.strip()
     rule = parse_capture(text, now)  # raises a friendly ValueError for empty input
-    if rule.fields:  # they used tags (~3m, !leave, @bus ...): no model needed
+    if rule.fields or rule.split:  # they used tags (~3m, !leave, @bus ...): no model needed
         return _save_rule(store, text, now, timetable)
     if store.get_setting("ai_enabled") != "1":
         return _save_rule(store, text, now)

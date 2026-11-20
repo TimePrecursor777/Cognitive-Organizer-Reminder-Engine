@@ -16,6 +16,7 @@ CATEGORY_ALIASES = {"code": "coding", "hw": "hardware"}
 _DURATION_SIMPLE = re.compile(r"(?<!\S)~(\d+)(h|m)(?!\S)", re.I)
 _DURATION_HM = re.compile(r"(?<!\S)~(\d+)h(\d+)m?(?!\S)", re.I)
 _BLOCKER = re.compile(r"(?<!\S)!(leave|door)(?!\S)", re.I)
+_SPLIT = re.compile(r"(?<!\S)!split(?!\S)", re.I)
 _PRIORITY = re.compile(r"(?<!\S)!(high|low)(?!\S)", re.I)
 _CATEGORY = re.compile(r"(?<!\S)#([A-Za-z][\w-]*)(?!\S)")
 _CLOCK = r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)?"
@@ -40,6 +41,7 @@ class Capture:
     due: datetime | None = None
     fields: dict = field(default_factory=dict)  # ready for Store.add_task(**fields)
     anchor_word: str | None = None  # the word after @, e.g. "bus" or "wintec"
+    split: bool = False  # !split: break it into dated steps before the due date
 
 
 def _clock(hour: str, minute: str | None, ampm: str | None) -> tuple[int, int]:
@@ -128,6 +130,9 @@ def parse_capture(text: str, now: datetime) -> Capture:
         fields["departure_blocker"] = True
         fields["location_context"] = "home_only"
 
+    m, rest = _cut(_SPLIT, rest)
+    split = bool(m)
+
     m, rest = _cut(_PRIORITY, rest)
     if m:
         fields["priority"] = 1 if m[1].lower() == "high" else 3
@@ -154,4 +159,4 @@ def parse_capture(text: str, now: datetime) -> Capture:
         title = anchor_word.capitalize()
     if not title:
         raise ValueError("Add a title too, for example: Feed cats ~3m !leave")
-    return Capture(title, due, fields, anchor_word)
+    return Capture(title, due, fields, anchor_word, split)
