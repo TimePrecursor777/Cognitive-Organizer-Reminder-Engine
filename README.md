@@ -47,13 +47,13 @@ Tasks are things to do that aren't on your calendar: chores, assignments, study.
 
 ```powershell
 python -m core task add "Buy bin bags"
-python -m core task add "Chemistry essay" --due 2026-12-04 --split
+python -m core task add "Chemistry essay" --due 4/12/26 --split
 python -m core task list
 python -m core task done 3
 python -m core task delete 3
 ```
 
-- A date with no time means **5 PM**. Use `--due "2026-12-04 14:30"` for a specific time.
+- **Dates are day/month/year.** All of these work: `4/12`, `4/12/26`, `04/12/2026`, `tomorrow`, `friday` (the next Friday) and `2026-12-04`. With no year it means the next 4 December, and a two-digit year like `26` means 2026. A date with no time means **5 PM**; add a time like `--due "4/12 14:30"` for a specific time (the panel has a time box too). Impossible dates like `31/02` or a year that's far off (`5/12/2099`) are refused with a message.
 - **Split into steps** spreads steps over the time before the deadline. Essays, reports and assignments get read-the-brief, research, draft and edit steps; exams and tests get topic list, study, practice and review steps; anything else gets start, halfway and finish. It needs a due date at least 3 days away. This is where a local AI model can help later.
 - The panel groups tasks into **Overdue, Today, Upcoming and Someday**, so you can see what to do first.
 - Reminders: a task gets "N days left" at 9 AM for the 3 days before, "Due today" at 9 AM, and a nudge 1 hour before. A step gets one reminder at 9 AM on its day. `python -m core watch` prints these.
