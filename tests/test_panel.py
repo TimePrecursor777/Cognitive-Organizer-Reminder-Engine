@@ -390,3 +390,29 @@ def test_delete_event(tmp_path, monkeypatch):
     assert [e.id for e in store.events()] == ["b"]
     with pytest.raises(ValueError):
         panel.delete_event_now(store, "")
+
+
+def test_maps_settings_and_lookup(tmp_path):
+    import pytest
+    from core import maps
+    store = make_store(tmp_path, [])
+    assert maps.trip_minutes(store, "gym") is None  # off until set up
+    panel.setup_action(store, "/api/maps", {"home": "1 Example St", "region": "Hamilton, New Zealand", "key": "K123"}, FakeTimetable())
+    st = panel.setup_state(store, FakeTimetable())["maps"]
+    assert st == {"has_key": True, "home": "1 Example St", "region": "Hamilton, New Zealand"} and "K123" not in str(st)
+    panel.setup_action(store, "/api/maps", {"home": "1 Example St", "region": "", "key": ""}, FakeTimetable())  # blank keeps key
+    assert store.get_setting("maps_api_key") == "K123"
+    sent = {}
+
+    def fake_post(body, key):
+        sent.update(body=body, key=key)
+        return {"routes": [{"duration": "1290s"}]}
+
+    store.set_setting("maps_region_hint", "Hamilton, New Zealand")
+    assert maps.trip_minutes(store, "gym", post=fake_post) == 22
+    assert sent["body"]["destination"]["address"] == "gym, Hamilton, New Zealand" and sent["key"] == "K123"
+    assert maps.trip_minutes(store, "x", post=lambda b, k: {}) is None
+    panel.setup_action(store, "/api/maps", {"clear_key": True}, FakeTimetable())
+    assert not maps.configured(store)
+    with pytest.raises(ValueError):
+        panel.setup_action(store, "/api/maps/test", {}, FakeTimetable())

@@ -280,7 +280,7 @@ def save_event_now(store: Store, body: dict) -> Event:
     return event
 
 
-SETUP_PREFIXES = ("/api/routine/", "/api/setting", "/api/place/", "/api/bus/")
+SETUP_PREFIXES = ("/api/routine/", "/api/setting", "/api/place/", "/api/bus/", "/api/maps")
 SETTING_KEYS = {"default_walk_buffer_minutes": (0, 60), "bus_stop_cushion_minutes": (0, 30)}
 
 
@@ -306,6 +306,8 @@ def setup_state(store: Store, timetable=None) -> dict:
         "routines": [{"id": r.id, "title": r.title, "time": r.trigger_time, "minutes": r.estimated_minutes,
                       "weekdays": r.weekdays, "blocker": r.departure_blocker} for r in store.routines()],
         "settings": {"walk": store.walk_buffer_minutes(), "cushion": store.bus_cushion_minutes()},
+        "maps": {"has_key": bool(store.get_setting("maps_api_key")), "home": store.get_setting("home_address") or "",
+                 "region": store.get_setting("maps_region_hint") or ""},
         "bus": {"loaded": tt is not None,
                 "home": {"id": home, "name": stop_name(home)} if home else None,
                 "destinations": [{"name": n, "stop_id": sid, "stop": stop_name(sid), "walk": w}
@@ -347,6 +349,25 @@ def setup_action(store: Store, path: str, body: dict, timetable=None) -> dict:
             raise ValueError("Unknown setting.")
         store.set_setting(key, str(_num(body, "value", *SETTING_KEYS[key], "That setting")))
         return {"ok": True}
+    if path == "/api/maps":
+        # Only fill in what was sent; an empty key box means "keep the key I already have".
+        for field, key, limit in (("home", "home_address", 200), ("region", "maps_region_hint", 100), ("key", "maps_api_key", 200)):
+            value = str(body.get(field) or "").strip()
+            if field == "key" and body.get("clear_key"):
+                store.set_setting(key, "")
+            elif value or field != "key":
+                store.set_setting(key, value[:limit])
+        return {"ok": True}
+    if path == "/api/maps/test":
+        from . import maps
+        place = str(body.get("name", "")).strip()
+        if not maps.configured(store):
+            raise ValueError("Add your home address and API key first.")
+        try:
+            minutes = maps.trip_minutes(store, place or "Hamilton Transport Centre")
+        except maps.MapsError as exc:
+            raise ValueError(str(exc)) from exc
+        return {"minutes": minutes}
     if path == "/api/place/set":
         if not name:
             raise ValueError("Give the place a name.")
