@@ -255,3 +255,12 @@ def test_sync_without_google_packages_gives_a_helpful_message(tmp_path, monkeypa
     import pytest
     with pytest.raises(RuntimeError, match="missing 'googleapiclient'"):
         panel.sync_now(Store(tmp_path / "s.db"))
+
+
+def test_calendar_endpoint_returns_events_and_tasks_in_range(tmp_path):
+    store = make_store(tmp_path, [ev("In", 60), ev("Out", 60 * 24 * 40)])
+    store.add_task("Essay", NOW + timedelta(days=2), NOW)
+    store.add_task("Later", NOW + timedelta(days=60), NOW)
+    c = panel.calendar_state(store, NOW - timedelta(days=1), NOW + timedelta(days=30))
+    assert [e["title"] for e in c["events"]] == ["In"]
+    assert [t["title"] for t in c["tasks"]] == ["Essay"]

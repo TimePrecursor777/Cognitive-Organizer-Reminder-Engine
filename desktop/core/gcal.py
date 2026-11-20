@@ -40,7 +40,7 @@ def _parse(when: dict) -> tuple[datetime, bool]:
     return day.astimezone(), True
 
 
-def fetch_events(days_ahead: int = 14, calendar_id: str = "primary") -> list[Event]:
+def fetch_events(days_ahead: int = 90, calendar_id: str = "primary", days_back: int = 30) -> list[Event]:
     from googleapiclient.discovery import build
 
     service = build("calendar", "v3", credentials=get_credentials(), cache_discovery=False)
@@ -49,7 +49,7 @@ def fetch_events(days_ahead: int = 14, calendar_id: str = "primary") -> list[Eve
     while True:
         resp = service.events().list(
             calendarId=calendar_id,
-            timeMin=now.isoformat(),
+            timeMin=(now - timedelta(days=days_back)).isoformat(),
             timeMax=(now + timedelta(days=days_ahead)).isoformat(),
             singleEvents=True,
             orderBy="startTime",

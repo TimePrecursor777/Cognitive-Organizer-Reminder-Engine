@@ -102,6 +102,61 @@
     grid-template-areas: "needs needs" "tasks events"; }
   body[data-layout="grid"] #cardNext, body[data-layout="grid"] #runwayCard { display: none; }
 
+  /* tabs */
+  #tabs { display: flex; gap: 4px; margin-left: 14px; }
+  .tab { border: 0; background: none; color: var(--muted); padding: 6px 14px; border-radius: 8px; font-weight: 600; }
+  .tab.on { background: var(--bg); color: var(--text); }
+  /* calendar */
+  #calView { max-width: 1500px; margin: 0 auto; padding: 16px 16px 40px; }
+  #calView[hidden], #homeView[hidden] { display: none; }
+  .calbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .calbar h2 { margin: 0 8px; font-size: 20px; text-transform: none; letter-spacing: 0; color: var(--text); }
+  .calbar .spacer { flex: 1; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: var(--card); padding: 5px 12px; font-size: 13px; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .mgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background: var(--card);
+           border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .mgrid .dow { padding: 6px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+                border-bottom: 1px solid var(--line); }
+  .mday { min-height: 118px; padding: 4px 5px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+          cursor: pointer; overflow: hidden; }
+  .mday:nth-child(7n+7) { border-right: 0; }
+  .mday:hover { background: var(--bg); }
+  .mday.other { opacity: .45; }
+  .mday .num { font-size: 13px; color: var(--muted); display: inline-block; min-width: 24px; height: 24px; line-height: 24px;
+               text-align: center; border-radius: 99px; margin-bottom: 2px; }
+  .mday.today .num { background: var(--accent); color: #fff; font-weight: 600; }
+  .chip { font-size: 12px; line-height: 1.3; padding: 1px 6px; margin: 1px 0; border-radius: 5px; overflow: hidden;
+          text-overflow: ellipsis; white-space: nowrap;
+          background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); }
+  .chip.allday { background: var(--accent); color: #fff; }
+  .chip.task { background: none; border: 1px solid var(--orange); color: var(--text); }
+  .chip.task.done { opacity: .5; text-decoration: line-through; }
+  .chip .t { color: var(--muted); margin-right: 4px; }
+  .more { font-size: 12px; color: var(--muted); padding: 0 6px; }
+  .key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
+  .key.ev { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .key.tk { border: 1px solid var(--orange); }
+  .wk { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .wkhead, .wkallday { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+  .wkhead .h { padding: 6px 8px; text-align: center; font-size: 13px; color: var(--muted); border-left: 1px solid var(--line); }
+  .wkhead .h b { display: block; font-size: 20px; color: var(--text); font-weight: 500; }
+  .wkhead .h.today b { color: var(--accent); }
+  .wkallday > div { padding: 2px 3px; border-left: 1px solid var(--line); min-height: 8px; }
+  .wkscroll { max-height: calc(100vh - 360px); min-height: 320px; overflow-y: auto; }
+  .wkbody { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); position: relative; height: 1152px; }
+  .wkgutter { position: relative; }
+  .wkgutter span { position: absolute; right: 6px; font-size: 11px; color: var(--muted); transform: translateY(-50%); }
+  .wkcol { position: relative; border-left: 1px solid var(--line);
+           background-image: linear-gradient(var(--line) 1px, transparent 1px); background-size: 100% 48px; }
+  .blk { position: absolute; border-radius: 6px; padding: 2px 5px; font-size: 12px; line-height: 1.25; overflow: hidden;
+         background: color-mix(in srgb, var(--accent) 28%, var(--card)); border-left: 3px solid var(--accent); }
+  .blk.task { background: var(--card); border: 1px solid var(--orange); border-left: 3px solid var(--orange); }
+  .blk.task.done { opacity: .5; text-decoration: line-through; }
+  .blk .t { color: var(--muted); display: block; font-size: 11px; }
+  .nowline { position: absolute; left: 0; right: 0; height: 2px; background: var(--bad); z-index: 2; }
+  @media (max-width: 760px) { .mday { min-height: 70px; } .chip .t { display: none; } .tab { padding: 6px 9px; } #tabs { margin-left: 4px; } }
   @media (max-width: 760px) {
     body main { grid-template-columns: 1fr; grid-template-areas: none; }
     body main .card { grid-area: auto; }
@@ -175,6 +230,10 @@
 <header>
   <h1>CORE</h1>
   <span class="sub">control panel</span>
+  <nav id="tabs" aria-label="Sections">
+    <button class="tab on" data-tab="home" type="button">Home</button>
+    <button class="tab" data-tab="cal" type="button">Calendar</button>
+  </nav>
   <span class="spacer"></span>
   <span id="msg"></span>
   <button id="sync" class="primary">Sync now</button>
@@ -200,7 +259,7 @@
   </div>
 </div>
 </div>
-<main>
+<main id="homeView">
   <section class="card" id="cardNext">
     <h2>Next up</h2>
     <div class="nextgrid">
@@ -317,6 +376,19 @@
     <div id="events"></div>
   </section>
 </main>
+
+<section id="calView" hidden>
+  <div class="calbar">
+    <button id="calPrev" class="small" type="button" aria-label="Previous">‹</button>
+    <button id="calToday" class="small" type="button">Today</button>
+    <button id="calNext" class="small" type="button" aria-label="Next">›</button>
+    <h2 id="calTitle"></h2>
+    <span class="spacer"></span>
+    <span class="seg"><button id="cvMonth" data-cv="month" type="button">Month</button><button id="cvWeek" data-cv="week" type="button">Week</button></span>
+  </div>
+  <div id="calBody"></div>
+  <div class="note" style="margin-top:8px"><span class="key ev"></span> calendar event &nbsp; <span class="key tk"></span> task due</div>
+</section>
 
 <dialog id="schedDlg">
   <div class="cardhead"><h2>Schedule check</h2><button class="small" id="closeSched" type="button">Close</button></div>
@@ -527,7 +599,7 @@ $("sync").onclick = async () => {
   $("sync").disabled = true; say("Syncing…");
   try { const d = await post("/api/sync"); say(`Synced ${d.synced} events`); }
   catch (e) { say(`Sync failed: ${e.message}`, true); }
-  $("sync").disabled = false; load();
+  $("sync").disabled = false; load(); if (!$("calView").hidden) loadCal();
 };
 $("active").onclick = async ev => {
   const key = ev.target.dataset && ev.target.dataset.key;
@@ -630,6 +702,113 @@ $("bulkbar").onclick = async ev => {
   load();
 };
 
+// ---- Tabs and the Calendar ----
+const pad2 = n => String(n).padStart(2, "0");
+const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const monday = d => addDays(dayStart(d), -((d.getDay() + 6) % 7));
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const hhmm = d => d.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}).replace(" ", "").toLowerCase();
+let calMode = "month", calAnchor = dayStart(new Date()), calData = {events: [], tasks: []}, calRange = null, calToken = 0;
+
+function calBounds() {
+  if (calMode === "week") { const a = monday(calAnchor); return [a, addDays(a, 7)]; }
+  const first = monday(new Date(calAnchor.getFullYear(), calAnchor.getMonth(), 1));
+  return [first, addDays(first, 42)];
+}
+async function loadCal() {
+  const [from, to] = calBounds(), token = ++calToken;
+  try {
+    const r = await fetch(`/api/calendar?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`);
+    const d = await r.json();
+    if (token !== calToken) return;           // a newer request replaced this one
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    calData = d;
+  } catch (e) { say(e.message, true); }
+  renderCal();
+}
+const evOn = (day) => calData.events.filter(e => { const s = new Date(e.start), en = new Date(e.end);
+  return s < addDays(day, 1) && en > day && !(e.all_day && en <= day); })
+  .sort((a, b) => (b.all_day - a.all_day) || (new Date(a.start) - new Date(b.start)));
+const tasksOn = day => calData.tasks.filter(t => sameDay(new Date(t.due), day));
+
+function renderCal() {
+  document.querySelectorAll("[data-cv]").forEach(b => b.classList.toggle("on", b.dataset.cv === calMode));
+  const [from] = calBounds();
+  $("calTitle").textContent = calMode === "month"
+    ? calAnchor.toLocaleDateString([], {month: "long", year: "numeric"})
+    : `${from.toLocaleDateString([], {day: "numeric", month: "short"})} – ${addDays(from, 6).toLocaleDateString([], {day: "numeric", month: "short", year: "numeric"})}`;
+  $("calBody").innerHTML = calMode === "month" ? monthHtml(from) : weekHtml(from);
+  if (calMode === "week") {
+    const sc = document.querySelector(".wkscroll");
+    if (sc && !sc.dataset.set) { sc.scrollTop = 7 * 48; sc.dataset.set = "1"; }
+  }
+}
+function monthHtml(from) {
+  const today = dayStart(new Date());
+  let h = `<div class="mgrid">` + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(n => `<div class="dow">${n}</div>`).join("");
+  for (let i = 0; i < 42; i++) {
+    const day = addDays(from, i), items = [];
+    for (const e of evOn(day)) items.push(`<div class="chip ${e.all_day ? "allday" : ""}" title="${esc(e.title)}">${e.all_day ? "" : `<span class="t">${hhmm(new Date(e.start))}</span>`}${esc(e.title)}</div>`);
+    for (const t of tasksOn(day)) items.push(`<div class="chip task ${t.done ? "done" : ""}" title="Task due ${hhmm(new Date(t.due))}">${esc(t.title)}</div>`);
+    const shown = items.slice(0, 4).join("") + (items.length > 4 ? `<div class="more">+${items.length - 4} more</div>` : "");
+    h += `<div class="mday ${day.getMonth() !== calAnchor.getMonth() ? "other" : ""} ${sameDay(day, today) ? "today" : ""}" data-day="${day.getTime()}"><span class="num">${day.getDate()}</span>${shown}</div>`;
+  }
+  return h + `</div>`;
+}
+function weekHtml(from) {
+  const today = dayStart(new Date()), days = [...Array(7)].map((_, i) => addDays(from, i));
+  let h = `<div class="wk"><div class="wkhead"><div></div>` + days.map(d =>
+    `<div class="h ${sameDay(d, today) ? "today" : ""}">${d.toLocaleDateString([], {weekday: "short"})}<b>${d.getDate()}</b></div>`).join("") + `</div>`;
+  h += `<div class="wkallday"><div></div>` + days.map(d => `<div>${evOn(d).filter(e => e.all_day).map(e =>
+    `<div class="chip allday" title="${esc(e.title)}">${esc(e.title)}</div>`).join("")}</div>`).join("") + `</div>`;
+  h += `<div class="wkscroll"><div class="wkbody"><div class="wkgutter">` +
+       [...Array(24)].map((_, i) => i ? `<span style="top:${i * 48}px">${i % 12 || 12}${i < 12 ? "am" : "pm"}</span>` : "").join("") + `</div>`;
+  for (const d of days) {
+    const blocks = [];
+    for (const e of evOn(d).filter(e => !e.all_day)) {
+      const s = Math.max(new Date(e.start), d), en = Math.min(new Date(e.end), addDays(d, 1));
+      blocks.push({s: (s - d) / 60000, e: Math.max((en - d) / 60000, (s - d) / 60000 + 20), e0: e, kind: "ev"});
+    }
+    for (const t of tasksOn(d)) { const m = (new Date(t.due) - d) / 60000; blocks.push({s: m, e: m + 24, e0: t, kind: "task"}); }
+    blocks.sort((a, b) => a.s - b.s);
+    // side by side when events overlap: group touching blocks, give each its own column
+    let cluster = [], end = -1;
+    const flush = () => { const cols = []; cluster.forEach(b => { let c = cols.findIndex(x => x <= b.s); if (c < 0) c = cols.length; cols[c] = b.e; b.c = c; });
+                          cluster.forEach(b => { b.n = cols.length; }); cluster = []; };
+    for (const b of blocks) { if (cluster.length && b.s >= end) { flush(); end = -1; } cluster.push(b); end = Math.max(end, b.e); }
+    flush();
+    h += `<div class="wkcol">` + blocks.map(b => {
+      const left = (b.c / b.n * 100).toFixed(2), width = (100 / b.n - 1).toFixed(2), top = (b.s / 60 * 48).toFixed(1), height = ((b.e - b.s) / 60 * 48 - 1).toFixed(1);
+      const title = esc(b.e0.title);
+      const when = b.kind === "ev" ? `${hhmm(new Date(b.e0.start))} – ${hhmm(new Date(b.e0.end))}` : `due ${hhmm(new Date(b.e0.due))}`;
+      return `<div class="blk ${b.kind === "task" ? "task" + (b.e0.done ? " done" : "") : ""}" style="top:${top}px;height:${height}px;left:${left}%;width:${width}%" title="${title} (${when})"><span class="t">${when}</span>${title}</div>`;
+    }).join("");
+    if (sameDay(d, today)) h += `<div class="nowline" style="top:${((Date.now() - d) / 60000 / 60 * 48).toFixed(1)}px"></div>`;
+    h += `</div>`;
+  }
+  return h + `</div></div></div>`;
+}
+$("calPrev").onclick = () => { calAnchor = calMode === "month" ? new Date(calAnchor.getFullYear(), calAnchor.getMonth() - 1, 1) : addDays(calAnchor, -7); loadCal(); };
+$("calNext").onclick = () => { calAnchor = calMode === "month" ? new Date(calAnchor.getFullYear(), calAnchor.getMonth() + 1, 1) : addDays(calAnchor, 7); loadCal(); };
+$("calToday").onclick = () => { calAnchor = dayStart(new Date()); loadCal(); };
+document.querySelectorAll("[data-cv]").forEach(b => b.onclick = () => { calMode = b.dataset.cv; loadCal(); });
+$("calBody").onclick = ev => {
+  const cell = ev.target.closest(".mday");
+  if (cell) { calAnchor = new Date(Number(cell.dataset.day)); calMode = "week"; loadCal(); }  // click a day to see its week
+};
+
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  $("homeView").hidden = name !== "home"; $("calView").hidden = name !== "cal";
+  try { localStorage.setItem("core-tab", name); } catch (e) {}
+  if (name === "cal") loadCal();
+  window.forceSlimBar && window.forceSlimBar(name === "cal");
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+setInterval(() => { if (!$("calView").hidden) loadCal(); }, 60000);
+
 // Menu, layout choice (remembered), schedule check window, search, and the top strip shrinking on scroll.
 (() => {
   const LAYOUTS = ["single", "two", "grid"];
@@ -652,24 +831,32 @@ $("bulkbar").onclick = async ev => {
   $("taskSearch").oninput = ev => { search = ev.target.value.trim().toLowerCase(); renderTasks(lastTasks); };
   // The top strip is fixed and eases between a big and a slim size (it never changes the page layout).
   const top = $("top"), space = $("topSpace");
-  let slim = false;
-  let bigH = 0;  // the bar's height in its big state; only measured while it really is big
+  let scrolledSlim = false, forced = false, bigH = 0, slimH = 134;  // bar heights in each state
+  const isSlim = () => forced || scrolledSlim;
+  const setP = () => document.documentElement.style.setProperty("--p", isSlim() ? 1 : 0);
   window.measureTop = () => {
-    if (!slim && parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--p")) === 0) bigH = top.offsetHeight;
-    if (bigH) space.style.height = bigH + "px";
+    if (!isSlim() && parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--p")) === 0) bigH = top.offsetHeight;
+    const h = isSlim() ? slimH : bigH;
+    if (h) space.style.height = h + "px";
+  };
+  // The Calendar tab keeps the bar slim so the calendar gets the room.
+  window.forceSlimBar = on => {
+    forced = on; setP(); window.measureTop();
+    setTimeout(() => { if (isSlim()) { slimH = top.offsetHeight; window.measureTop(); } }, 400);
   };
   const onScroll = () => {
     const y = window.scrollY;
-    if (!slim && y > 60) slim = true;
-    else if (slim && y < 20) slim = false;
+    if (!scrolledSlim && y > 60) scrolledSlim = true;
+    else if (scrolledSlim && y < 20) scrolledSlim = false;
     else return;
-    document.documentElement.style.setProperty("--p", slim ? 1 : 0);
+    setP();
   };
   window.addEventListener("resize", window.measureTop);
   window.addEventListener("scroll", onScroll, {passive: true});
   window.measureTop();
 })();
 
+(() => { let t = null; try { t = localStorage.getItem("core-tab"); } catch (e) {} if (t === "cal") showTab("cal"); })();
 load();
 setInterval(load, 5000);
 </script>

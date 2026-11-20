@@ -9,6 +9,7 @@ import json
 import sys
 import threading
 import webbrowser
+from urllib.parse import unquote
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -144,6 +145,19 @@ def tasks_state(store: Store, now: datetime) -> dict:
     return groups
 
 
+def calendar_state(store: Store, start: datetime, end: datetime) -> dict:
+    """Events and dated tasks that fall between `start` and `end`, for the Calendar tab."""
+    def ev(e):
+        return {"title": e.title, "start": _iso(e.start), "end": _iso(e.end), "all_day": e.all_day}
+
+    return {
+        "events": [ev(e) for e in store.events() if e.start < end and e.end > start],
+        "tasks": [{"id": t.id, "title": t.title, "due": _iso(t.due), "done": t.done,
+                   "minutes": t.estimated_minutes}
+                  for t in store.tasks(include_done=True) if t.due and start <= t.due < end],
+    }
+
+
 BULK_ACTIONS = ("done", "undone", "archive", "restore", "delete")
 
 
@@ -253,6 +267,16 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                     if part.startswith("gap=") and part[4:].isdigit():
                         gap = timedelta(minutes=min(int(part[4:]), 24 * 60))
                 return self._json(200, build_state(Store(db), _now(), gap))
+            if path == "/api/calendar":
+                args = {k: unquote(v) for k, _, v in (p.partition("=") for p in query.split("&"))}
+                try:
+                    start = datetime.fromisoformat(args["from"]).astimezone()
+                    end = datetime.fromisoformat(args["to"]).astimezone()
+                except (KeyError, ValueError):
+                    return self._json(400, {"error": "Give from and to dates, like from=2026-11-01&to=2026-12-01."})
+                if not timedelta(0) < end - start <= timedelta(days=62):
+                    return self._json(400, {"error": "Ask for between 1 and 62 days at a time."})
+                return self._json(200, calendar_state(Store(db), start, end))
             self._json(404, {"error": "not found"})
 
         def do_POST(self):

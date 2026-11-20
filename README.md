@@ -84,7 +84,9 @@ python -m core task delete 3
 
 ## Control panel
 
-`python -m core panel` opens a page in your browser at `http://127.0.0.1:8765` with:
+`python -m core panel` opens a page in your browser at `http://127.0.0.1:8765`. It has two tabs, **Home** (below) and **Calendar** (a month and week view of your synced events, with tasks that have due dates shown as outlined chips; click a day to see its week). Calendar sync now covers the last 30 days and the next 90.
+
+Home has:
 
 - **Next up:** your next event on a ring that matches the LED ring you'll have on your desk. It empties during the final hour and turns amber, then red.
 - **Reminders needing you:** reminders that have fired for events that haven't finished. Press **Done** to clear one, which is what a physical button will do later.
