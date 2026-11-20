@@ -95,7 +95,7 @@
     <h2>Tasks</h2>
     <form id="addTask" class="addform">
       <input id="taskTitle" type="text" placeholder="Add a task, e.g. Chemistry essay" required>
-      <input id="taskDate" type="date" title="Due date">
+      <input id="taskDate" type="text" maxlength="10" size="12" autocomplete="off" placeholder="Due: 5/12/26" title="Day/month/year: 5/12, 5/12/26, friday, tomorrow">
       <input id="taskTime" type="time" title="Due time (optional, default 5 PM)">
       <label><input id="taskSplit" type="checkbox"> Split into steps</label>
       <button class="primary" type="submit">Add</button>

@@ -163,7 +163,7 @@ def main(argv=None):
     tk = sub.add_parser("task")
     tk.add_argument("action", choices=["add", "list", "done", "delete"])
     tk.add_argument("arg", nargs="?", help="add: the task name. done / delete: the task number")
-    tk.add_argument("--due", help="YYYY-MM-DD or YYYY-MM-DD HH:MM (a date alone means 5 PM)")
+    tk.add_argument("--due", help="e.g. 5/12, 5/12/26, friday, tomorrow, 2026-12-05, optionally with a time like \"5/12 14:30\" (a date alone means 5 PM)")
     tk.add_argument("--split", action="store_true", help="split a big task into steps before its due date")
     tk.set_defaults(func=cmd_task)
     w = sub.add_parser("watch")
