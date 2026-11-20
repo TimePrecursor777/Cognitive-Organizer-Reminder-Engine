@@ -6,6 +6,8 @@
     python -m core next       show the next event and its countdown
     python -m core check      find events that overlap or are too close together
     python -m core panel      open the control panel in your browser
+    python -m core tray       run in the background with a tray icon and pop-up reminders
+    python -m core autostart  on | off | status: start the tray app when Windows starts
     python -m core task       add / list / done / archive / delete tasks (things not on your calendar)
     python -m core now        what to do next and when to leave
     python -m core bus        BUSIT timetable: update | stops | next | plan
@@ -19,7 +21,7 @@ import sys
 import time as _time
 from datetime import datetime, timedelta
 
-from . import rules, schedule, tasks
+from . import notifier, rules, schedule, tasks
 from .config import data_dir, db_path
 from .store import Store
 
@@ -88,6 +90,30 @@ def cmd_check(args):
 def cmd_panel(args):
     from . import panel
     panel.run(port=args.port, open_browser=not args.no_browser, sync_minutes=args.sync_minutes)
+
+
+def cmd_tray(args):
+    from . import tray
+    try:
+        tray.run(port=args.port, sync_minutes=args.sync_minutes)
+    except Exception:
+        # With no console window (start-with-Windows) errors would vanish, so keep a log.
+        import traceback
+        log = data_dir() / "tray.log"
+        log.write_text(f"{_now():%Y-%m-%d %H:%M}\n{traceback.format_exc()}", encoding="utf-8")
+        raise
+
+
+def cmd_autostart(args):
+    from . import autostart
+    if args.action == "on":
+        path = autostart.enable()
+        print(f"CORE will now start when you sign in to Windows.\n(File: {path})")
+    elif args.action == "off":
+        print("Removed. CORE will no longer start with Windows."
+              if autostart.disable() else "It wasn't set to start with Windows.")
+    else:
+        print("Start with Windows: " + ("ON" if autostart.is_enabled() else "OFF"))
 
 
 def cmd_task(args):
@@ -308,13 +334,8 @@ def cmd_watch(args):
                 print(f"Sync failed ({exc}); using saved events.")
             last_sync = now
         store.generate_routine_tasks(now)
-        due = rules.due_reminders(store.events(), last_check, now)
-        due += [r for r in tasks.reminders_for_tasks(store.tasks()) if last_check < r.at <= now]
-        for r in sorted(due, key=lambda r: r.at):
-            key = rules.reminder_key(r)
-            if not store.is_acknowledged(key):
-                print(f"\a{now:%H:%M}  REMINDER: {r.message}")
-                store.acknowledge(key, now)
+        notifier.fire_due(store, last_check, now,
+                          lambda r: print(f"\a{now:%H:%M}  REMINDER: {r.message}"))
         last_check = now
         _time.sleep(20)
 
@@ -335,6 +356,13 @@ def main(argv=None):
     pn.add_argument("--no-browser", action="store_true", help="don't open the browser automatically")
     pn.add_argument("--sync-minutes", type=int, default=5, help="auto-sync interval; 0 turns it off")
     pn.set_defaults(func=cmd_panel)
+    t = sub.add_parser("tray")
+    t.add_argument("--port", type=int, default=8765)
+    t.add_argument("--sync-minutes", type=int, default=5)
+    t.set_defaults(func=cmd_tray)
+    a = sub.add_parser("autostart")
+    a.add_argument("action", choices=["on", "off", "status"])
+    a.set_defaults(func=cmd_autostart)
     tk = sub.add_parser("task")
     tk.add_argument("action", choices=["add", "list", "done", "undone", "archive", "delete"])
     tk.add_argument("arg", nargs="?", help="add: the task name. done / delete: the task number")
@@ -385,7 +413,7 @@ def main(argv=None):
         args = p.parse_args(["panel"])
     try:
         args.func(args)
-    except (FileNotFoundError, ValueError) as exc:
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
         print(exc, file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
