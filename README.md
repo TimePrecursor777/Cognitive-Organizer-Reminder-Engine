@@ -33,6 +33,8 @@ python -m core upcoming   # lists reminders it will give you
 python -m core next       # next event + ring countdown preview
 python -m core check      # finds overlapping events and ones too close together
 python -m core panel      # opens the control panel in your browser
+python -m core tray       # runs in the background: tray icon + pop-up reminders
+python -m core autostart on   # start the tray app when Windows starts (off / status too)
 python -m core task list  # your tasks (also: task add, done, archive, delete)
 python -m core watch      # keeps running and prints reminders when due
 ```
@@ -46,6 +48,18 @@ Defined at the top of `desktop/core/rules.py`, so you can change the numbers the
 - **Timed events:** 60 min, 15 min and right at the start.
 - **Deadlines** (title contains due / assignment / exam / test / quiz / submit / deadline): 9 AM daily for the 7 days before, plus 2 h before if it has a time.
 - **Other all-day events:** 8 PM the evening before.
+
+## Tray app (background mode)
+
+`python -m core tray` runs CORE quietly by the clock, so you don't need a terminal open:
+
+- A **ring icon** that empties as your next event gets close (green, then amber, then red). Hover for the event name.
+- **Windows pop-up notifications** for each reminder, for calendar events and for tasks. After a sleep or restart you only get reminders from the last 30 minutes, not a flood of old ones.
+- Syncs your calendar every 5 minutes and serves the control panel. **Click the icon** to open the panel, or right-click for *Sync now* and *Quit CORE*.
+
+To start it automatically when you sign in to Windows, run `python -m core autostart on`. Undo it with `autostart off`. If it ever doesn't start, look for `tray.log` in `%APPDATA%\CORE`.
+
+After pulling this version, re-run `pip install -r requirements.txt` once to get the two new packages.
 
 ## Tasks
 
