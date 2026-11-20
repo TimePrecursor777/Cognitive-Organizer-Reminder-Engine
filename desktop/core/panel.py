@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import rules, schedule
+from . import rules, schedule, tasks
 from .config import db_path
 from .store import Store
 
@@ -80,12 +80,37 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
              "first": ev(i.first), "second": ev(i.second)}
             for i in issues
         ],
+        "tasks": tasks_state(store, now),
         "active": [
             {"key": rules.reminder_key(r), "message": r.message, "kind": r.kind,
              "at": _iso(r.at), "event": r.event.title}
             for r in active_reminders(store, now)
         ],
     }
+
+
+def tasks_state(store: Store, now: datetime) -> dict:
+    all_tasks = store.tasks()
+    titles = {t.id: t.title for t in all_tasks}
+
+    def view(t):
+        return {"id": t.id, "title": t.title, "due": _iso(t.due) if t.due else None,
+                "parent_title": titles.get(t.parent_id)}
+
+    groups = tasks.group_tasks(all_tasks, now)
+    return {name: [view(t) for t in items] for name, items in groups.items()}
+
+
+def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime) -> int:
+    title = title.strip()
+    if not title:
+        raise ValueError("Give the task a name.")
+    due = tasks.parse_due(due_text, now)
+    task_id = store.add_task(title, due, now)
+    if split and due:
+        for step_title, step_due in tasks.suggest_steps(title, due, now):
+            store.add_task(step_title, step_due, now, parent_id=task_id)
+    return task_id
 
 
 def sync_now(store: Store) -> int:
@@ -156,6 +181,23 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                     return self._json(404, {"error": "unknown reminder"})
                 store.acknowledge("done|" + key, _now())
                 return self._json(200, {"ok": True})
+            if self.path == "/api/task/add":
+                try:
+                    task_id = add_task(store, str(body.get("title", "")), str(body.get("due", "")),
+                                       bool(body.get("split")), _now())
+                except ValueError as exc:
+                    return self._json(400, {"error": str(exc)})
+                return self._json(200, {"id": task_id})
+            if self.path in ("/api/task/done", "/api/task/delete"):
+                try:
+                    task_id = int(body.get("id", 0))
+                except (TypeError, ValueError):
+                    return self._json(400, {"error": "bad id"})
+                if self.path.endswith("done"):
+                    ok = store.set_task_done(task_id, bool(body.get("done", True)), _now())
+                else:
+                    ok = store.delete_task(task_id)
+                return self._json(200 if ok else 404, {"ok": ok})
             self._json(404, {"error": "not found"})
 
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)

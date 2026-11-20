@@ -81,3 +81,15 @@ def test_autostart_needs_windows(monkeypatch):
     monkeypatch.delenv("APPDATA", raising=False)
     with pytest.raises(RuntimeError):
         autostart.startup_dir()
+
+
+def test_fire_due_includes_task_reminders(tmp_path):
+    store = make_store(tmp_path)
+    due = datetime(2026, 11, 24, 17, 0, tzinfo=TZ)  # tomorrow is "1 day left" at 9 AM
+    store.add_task("Essay", due, NOW)
+    got = []
+    at_9 = datetime(2026, 11, 23, 9, 0, tzinfo=TZ)
+    notifier.fire_due(store, at_9 - timedelta(minutes=1), at_9, got.append)
+    assert [r.message for r in got] == ["Essay: 1 day left"]
+    notifier.fire_due(store, at_9 - timedelta(minutes=1), at_9, got.append)
+    assert len(got) == 1

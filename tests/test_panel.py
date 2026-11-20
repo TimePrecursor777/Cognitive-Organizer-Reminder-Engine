@@ -105,3 +105,27 @@ def test_http_rejects_wrong_host(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_http_task_flow(tmp_path):
+    server, url = _serve(tmp_path, None)
+    h = {"X-CORE-Panel": "1"}
+    due = (datetime.now() + timedelta(days=12)).strftime("%Y-%m-%d")
+    try:
+        assert _call(url + "/api/task/add", "POST", body={"title": "x"})[0] == 403  # needs header
+        assert _call(url + "/api/task/add", "POST", h, {"title": "  "})[0] == 400
+        assert _call(url + "/api/task/add", "POST", h, {"title": "x", "due": "nonsense"})[0] == 400
+        code, body = _call(url + "/api/task/add", "POST", h, {"title": "Chem essay", "due": due, "split": True})
+        assert code == 200
+        groups = json.loads(_call(url + "/api/state")[1])["tasks"]
+        titles = [t["title"] for t in groups["upcoming"]]
+        assert "Chem essay" in titles and "Write the first draft" in titles
+        main_id = json.loads(body)["id"]
+        assert _call(url + "/api/task/done", "POST", h, {"id": main_id})[0] == 200
+        assert "Chem essay" not in [t["title"] for t in json.loads(_call(url + "/api/state")[1])["tasks"]["upcoming"]]
+        assert _call(url + "/api/task/delete", "POST", h, {"id": main_id})[0] == 200
+        assert _call(url + "/api/task/delete", "POST", h, {"id": main_id})[0] == 404
+        assert _call(url + "/api/task/done", "POST", h, {"id": "abc"})[0] == 400
+    finally:
+        server.shutdown()
+        server.server_close()
