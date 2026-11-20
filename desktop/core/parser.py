@@ -21,7 +21,10 @@ _PRIORITY = re.compile(r"(?<!\S)!(high|low)(?!\S)", re.I)
 _CATEGORY = re.compile(r"(?<!\S)#([A-Za-z][\w-]*)(?!\S)")
 _CLOCK = r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)?"
 _ANCHOR = re.compile(r"(?<!\S)@([A-Za-z][\w-]*)\s+" + _CLOCK + r"(?!\S)", re.I)
-_RELATIVE = re.compile(r"(?<!\S)in\s+(?:(\d+)\s*(?:hours?|hrs?|h))?\s*(?:(\d+)\s*(?:minutes?|mins?|m))?(?!\S)", re.I)
+_FILLER = r"(?:(?:about|around|roughly|approx|like)\s+)?"  # "in about 3 mins"
+_RELATIVE = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(?:(\d+)\s*(?:hours?|hrs?|h))?\s*(?:(\d+)\s*(?:minutes?|mins?|m))?(?!\S)", re.I)
+_RELATIVE_WORDS = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(half an hour|half hour|an hour|a minute|a min)(?!\S)", re.I)
+_WORD_MINUTES = {"half an hour": 30, "half hour": 30, "an hour": 60, "a minute": 1, "a min": 1}
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 _FULL_DAY = "|".join(_WEEKDAYS)
 _SHORT_DAY = "mon|tues?|wed|thu(?:rs?)?|fri|sat|sun"
@@ -103,6 +106,10 @@ def _parse_when(rest: str, now: datetime):
             if due <= now:
                 due += timedelta(days=1)  # "at midnight" means the next one
             return due, rest[:m.start()] + " " + rest[m.end():]
+    m = _RELATIVE_WORDS.search(rest)
+    if m:
+        due = now + timedelta(minutes=_WORD_MINUTES[m[1].lower()])
+        return due, rest[:m.start()] + " " + rest[m.end():]
     for m in _RELATIVE.finditer(rest):
         if m[1] or m[2]:
             due = now + timedelta(hours=int(m[1] or 0), minutes=int(m[2] or 0))
