@@ -371,7 +371,7 @@ function paintRing() {
     const fall = DOTS - elapsed / DROP_MS;           // starts full, loses one dot every DROP_MS
     if (fall > target) { shown = fall; animating = true; } else loadAnim = null;
   }
-  const colour = !ringStart ? "--off" : left <= 15 ? "--orange" : "--ok";
+  const colour = !ringStart ? "--off" : left <= 5 ? "--bad" : left <= 15 ? "--orange" : "--ok";
   for (const id of RING_IDS) {
     dotEls[id].forEach((c, i) => {
       c.style.fill = `var(${colour})`;
