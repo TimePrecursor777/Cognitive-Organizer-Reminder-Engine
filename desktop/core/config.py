@@ -29,3 +29,7 @@ def token_path() -> Path:
 
 def db_path() -> Path:
     return data_dir() / "core.db"
+
+
+def gtfs_path() -> Path:
+    return data_dir() / "busit.db"

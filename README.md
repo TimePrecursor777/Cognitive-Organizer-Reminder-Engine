@@ -144,3 +144,14 @@ Setup (once):
 3. Check with `python -m core ai`.
 
 The model is unloaded from your graphics card five minutes after you stop using it (and loaded in the background when you click the capture box), so games aren't affected. Without Ollama, sentences are saved as plain tasks and tags (`~3m !leave @bus 14:30`) still work. Turn it off with `python -m core setting ai_enabled 0`; change the model with `python -m core setting ai_model <name>`; change how long it stays loaded with `python -m core setting ai_keep_alive 2m`.
+
+## Bus timetable (BUSIT)
+
+Waikato Regional Council publishes BUSIT's timetable as a public GTFS file. It has no public live-bus data (as of July 2026), so times here are the **scheduled** ones.
+
+    python -m core bus update                        # download and load the timetable (about 2 MB)
+    python -m core bus stops "gate 1"                # find a stop number by name
+    python -m core bus next 2601 --route 21          # the next buses from a stop
+    python -m core bus plan 2601 --to 8494 --arrive-by 9:00
+
+`bus plan` finds the latest single bus that still gets you there by the time you give. Changes between buses aren't planned yet. If you downloaded the zip yourself, run `python -m core bus update path\to\busit-nz-public.zip`. Times are read as New Zealand time, so run it on a PC set to NZ time.
