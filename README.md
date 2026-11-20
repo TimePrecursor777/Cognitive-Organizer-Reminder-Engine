@@ -25,6 +25,7 @@ python -m core login      # opens your browser once to sign in
 python -m core sync       # downloads the next 14 days
 python -m core upcoming   # lists reminders it will give you
 python -m core next       # next event + ring countdown preview
+python -m core check      # finds overlapping events and ones too close together
 python -m core watch      # keeps running and prints reminders when due
 ```
 
@@ -37,6 +38,15 @@ Defined at the top of `desktop/core/rules.py`, so you can change the numbers the
 - **Timed events:** 60 min, 15 min and right at the start.
 - **Deadlines** (title contains due / assignment / exam / test / quiz / submit / deadline): 9 AM daily for the 7 days before, plus 2 h before if it has a time.
 - **Other all-day events:** 8 PM the evening before.
+
+## Schedule check
+
+`python -m core check` looks at your synced events and reports:
+
+- **OVERLAP:** two events that run at the same time, and for how long.
+- **TOO CLOSE:** events with less than 15 minutes between them. Use `python -m core check --gap 30` to change the minimum.
+
+All-day events are ignored. Run `sync` first so it checks your latest calendar. The rules live in `desktop/core/schedule.py`.
 
 ## Tests
 

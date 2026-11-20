@@ -4,6 +4,7 @@
     python -m core sync       download the next 14 days of events
     python -m core upcoming   list upcoming reminders
     python -m core next       show the next event and its countdown
+    python -m core check      find events that overlap or are too close together
     python -m core watch      keep running: sync every 5 min and print reminders when due
 """
 import argparse
@@ -11,7 +12,7 @@ import sys
 import time as _time
 from datetime import datetime, timedelta
 
-from . import rules
+from . import rules, schedule
 from .config import data_dir, db_path
 from .store import Store
 
@@ -60,8 +61,21 @@ def cmd_next(_args):
     left = ev.start - now
     frac = rules.countdown_fraction(ev, now)
     mins = int(left.total_seconds() // 60)
-    print(f"Next: {ev.title} at {ev.start.astimezone():%a %H:%M} ({mins // 60} h {mins % 60} min away)")
+    print(f"Next: {ev.title} at {ev.start.astimezone():%a %d %b %H:%M} ({mins // 60} h {mins % 60} min away)")
     print(f"Ring: {ring_bar(frac)}")
+
+
+def cmd_check(args):
+    store = Store(db_path())
+    gap = timedelta(minutes=args.gap)
+    issues = schedule.issues_since(store.events(), _now(), gap)
+    if not issues:
+        print(f"All clear: no overlaps, and nothing closer than {args.gap} min apart.")
+        return
+    print(f"Found {len(issues)} thing(s) to look at:\n")
+    for issue in issues:
+        print(schedule.describe(issue))
+        print()
 
 
 def cmd_watch(args):
@@ -93,6 +107,10 @@ def main(argv=None):
     s = sub.add_parser("sync"); s.add_argument("--days", type=int, default=14); s.set_defaults(func=cmd_sync)
     u = sub.add_parser("upcoming"); u.add_argument("--limit", type=int, default=20); u.set_defaults(func=cmd_upcoming)
     sub.add_parser("next").set_defaults(func=cmd_next)
+    c = sub.add_parser("check")
+    c.add_argument("--gap", type=int, default=int(schedule.MIN_GAP.total_seconds() // 60),
+                   help="minimum minutes between events (default 15)")
+    c.set_defaults(func=cmd_check)
     w = sub.add_parser("watch")
     w.add_argument("--days", type=int, default=14)
     w.add_argument("--sync-minutes", type=int, default=5)
