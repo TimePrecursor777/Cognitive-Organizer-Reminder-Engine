@@ -2,6 +2,12 @@
 
 A local-first assistant that reads your Google Calendar on your PC and reminds you before things happen, first in the terminal and later on a desk device (ESP32 + LED ring).
 
+## Easy start (Windows)
+
+Double-click **`Start CORE.bat`** in the project folder. It finds your `.venv-core` Python, installs the packages the first time, and opens the control panel in your browser. Close its window to stop CORE. For a desktop icon: right-click `Start CORE.bat` > Show more options > Send to > Desktop (create shortcut).
+
+Running `python -m core` with no command does the same as `python -m core panel`.
+
 ## Plan
 
 1. **Desktop program (this folder: `desktop/`).** Syncs Google Calendar into a local database and turns events into reminders using simple rules.
@@ -118,7 +124,7 @@ One typed line becomes a task, from the terminal (`python -m core capture ...`) 
 | `!leave` or `!door` | must be finished before you leave home (home-only) |
 | `@bus 14:30`, `@event 4pm` | a hard departure at that time (tomorrow if it has passed) |
 | `#uni`, `#chore`, `#code`, `#hw` | category |
-| `in 20m`, `in 1h 30m`, `tomorrow 9am`, `today` | when it's due |
+| `in 20m`, `tomorrow 9am`, `tmr`, `tonight`, `at midnight`, `friday 8pm`, `on monday` | when it's due |
 | `!high`, `!low` | priority |
 
 Example: `Feed cats ~3m !leave #chore`.
@@ -133,3 +139,34 @@ Add a departure (an "anchor") like `@bus 14:30`, or put `@bus` / `!anchor` in a 
 - From the cutoff on, it switches to `DEPARTURE MODE` and shows only the `!leave` chores, shortest first. If they can't all fit before the door, it turns red: `⚠ 8m of prep left | Door in 5m`.
 
 See it in the panel's Focus card, or run `python -m core now`.
+
+## Type it the way you'd say it (local AI)
+
+You can type a normal sentence, like `I have to deliver metal before my 4pm appointment`, in the panel's capture box. A small model running on your own PC (through Ollama) works out the task, which calendar event you mean and where you're going. CORE then does the maths: it asks once how far the place is (and remembers), adds the round trip to the task, makes the event a departure, and the Focus card counts back so you leave earlier.
+
+Setup (once):
+1. Install Ollama from https://ollama.com.
+2. In a terminal: `ollama pull qwen2.5:3b` (about 2 GB).
+3. Check with `python -m core ai`.
+
+The model is unloaded from your graphics card five minutes after you stop using it (and loaded in the background when you click the capture box), so games aren't affected. Without Ollama, sentences are saved as plain tasks and tags (`~3m !leave @bus 14:30`) still work. Turn it off with `python -m core setting ai_enabled 0`; change the model with `python -m core setting ai_model <name>`; change how long it stays loaded with `python -m core setting ai_keep_alive 2m`.
+
+## Bus timetable (BUSIT)
+
+Waikato Regional Council publishes BUSIT's timetable as a public GTFS file. It has no public live-bus data (as of July 2026), so times here are the **scheduled** ones.
+
+    python -m core bus update                        # download and load the timetable (about 2 MB)
+    python -m core bus stops "gate 1"                # find a stop number by name
+    python -m core bus next 2601 --route 21          # the next buses from a stop
+    python -m core bus plan 2601 --to 8494 --arrive-by 9:00
+
+`bus plan` finds the latest single bus that still gets you there by the time you give. Changes between buses aren't planned yet. If you downloaded the zip yourself, run `python -m core bus update path\to\busit-nz-public.zip`. Times are read as New Zealand time, so run it on a PC set to NZ time.
+
+### "Be at Wintec by 9": bus-aware departures
+
+Tell CORE once which stop is yours and where you get off (stop numbers come from `bus stops`):
+
+    python -m core bus home 14001147
+    python -m core bus dest wintec 14002124 --walk 10
+
+Then `@wintec 9am` (or `Class @wintec 9am`) finds the bus from your stop that gets you to the door by 9, and makes *that bus* the departure. CORE wants you standing at the stop a few minutes early so you don't miss it (5 minutes unless you change it: `python -m core setting bus_stop_cushion_minutes 8`). The Runway counts back from that: the walk to the stop (your walk buffer), then your `!leave` chores. If no direct bus fits, it keeps the time you typed and says so.

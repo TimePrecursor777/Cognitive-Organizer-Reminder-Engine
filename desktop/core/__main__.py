@@ -8,6 +8,7 @@
     python -m core panel      open the control panel in your browser
     python -m core task       add / list / done / archive / delete tasks (things not on your calendar)
     python -m core now        what to do next and when to leave
+    python -m core bus        BUSIT timetable: update | stops | next | plan
     python -m core capture    quick add with tags: Feed cats ~3m !leave #chore
     python -m core routine    add / list / delete daily routines
     python -m core setting    show or change a setting (walk buffer, etc.)
@@ -150,8 +151,116 @@ def cmd_now(_args):
 def cmd_capture(args):
     from .panel import capture_task
     store = Store(db_path())
-    _id, summary = capture_task(store, " ".join(args.text), _now())
-    print("Added:", summary)
+    text, answers = " ".join(args.text), {}
+    while True:
+        result = capture_task(store, text, _now(), answers)
+        if not result.needs:
+            break
+        for need in result.needs:
+            reply = input(need["question"] + " ").strip()
+            if not reply.isdigit():
+                raise ValueError("Please answer with a number of minutes.")
+            answers[need["place"]] = int(reply)
+    print("Added:", result.summary)
+
+
+def _timetable():
+    from . import gtfs
+    from .config import gtfs_path
+    tt = gtfs.Timetable(gtfs_path())
+    if not tt.is_loaded():
+        raise ValueError("No bus timetable yet. Run: python -m core bus update")
+    return tt
+
+
+def _resolve_stop(tt, text: str) -> tuple[str, str]:
+    matches = tt.find_stops(text, 8)
+    exact = [m for m in matches if m[0] == text or m[2] == text]
+    if len(exact) == 1:
+        matches = exact
+    if not matches:
+        raise ValueError(f"No bus stop matches '{text}'. Try part of the street name, or `bus stops <words>`.")
+    if len(matches) > 1:
+        lines = "\n".join(f"  {sid}  {name}" for sid, name, _ in matches)
+        raise ValueError(f"'{text}' matches several stops. Use the stop number (the first column):\n{lines}")
+    return matches[0][0], matches[0][1]
+
+
+def cmd_bus(args):
+    from . import gtfs
+    from .config import gtfs_path
+    if args.action == "update":
+        import tempfile
+        if args.arg:
+            counts = gtfs.import_zip(args.arg, gtfs_path())
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                dest = f"{tmp}/busit.zip"
+                print("Downloading the BUSIT timetable from Waikato Regional Council...")
+                gtfs.download(gtfs.BUSIT_URL, dest)
+                counts = gtfs.import_zip(dest, gtfs_path())
+        print(f"Loaded {counts['stops']} stops, {counts['routes']} routes and {counts['trips']} trips.")
+        return
+    if args.action == "home":
+        store = Store(db_path())
+        tt = _timetable()
+        sid, name = _resolve_stop(tt, args.arg or "")
+        store.set_setting("home_stop", sid)
+        print(f"Home bus stop set to: {name} ({sid}).")
+        return
+    if args.action == "dest":
+        if not (args.arg and args.name):
+            raise ValueError("Use: bus dest <name> <stop> --walk 10   (for example: bus dest wintec 2124 --walk 10)")
+        store = Store(db_path())
+        tt = _timetable()
+        sid, stop_name = _resolve_stop(tt, args.name)
+        store.set_destination(args.arg, sid, args.walk)
+        print(f"'{args.arg.lower()}': get off at {stop_name}, then a {args.walk} minute walk. "
+              f"Now `@{args.arg.lower()} 9am` finds your bus.")
+        return
+    tt = _timetable()
+    now = _now()
+    if args.action == "stops":
+        found = tt.find_stops(args.arg or "", 20)
+        for sid, name, _ in found:
+            print(f"{sid}  {name}")
+        if not found:
+            print("No stops found.")
+    elif args.action == "next":
+        sid, name = _resolve_stop(tt, args.arg or "")
+        print(f"Next buses from {name}:")
+        deps = tt.departures(sid, now, limit=args.limit, route=args.route)
+        for d in deps:
+            print(f"  {d.at:%a %H:%M}  route {d.route}  {d.headsign}")
+        if not deps:
+            print("  none found (the timetable may have ended; try `bus update`).")
+    elif args.action == "plan":
+        if not (args.arg and args.to and args.arrive_by):
+            raise ValueError("Use: bus plan <from stop> --to <stop> --arrive-by 9:00")
+        a, a_name = _resolve_stop(tt, args.arg)
+        b, b_name = _resolve_stop(tt, args.to)
+        hh, mm = (int(x) for x in args.arrive_by.split(":"))
+        arrive_by = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if arrive_by <= now:
+            arrive_by += timedelta(days=1)
+        j = tt.plan(a, b, arrive_by, not_before=now)
+        if not j:
+            print("No direct bus gets you there in time (changes between buses aren't planned yet).")
+        else:
+            print(f"Take route {j.route} ({j.headsign}) from {a_name}")
+            print(f"  leaves {j.leaves:%a %H:%M}, arrives {j.arrives:%H:%M} at {b_name}")
+            print("  (scheduled times; live bus positions aren't available)")
+
+
+def cmd_ai(_args):
+    from . import smart
+    store = Store(db_path())
+    client = smart.get_client(store)
+    if client.available():
+        print(f"Local AI is ready ({client.model}). Plain sentences like \"deliver metal before my 4pm\" will work.")
+    else:
+        print(f"Local AI isn't ready. Install Ollama from https://ollama.com, then run: ollama pull {client.model}\n"
+              "Until then CORE saves plain sentences as ordinary tasks and still understands tags.")
 
 
 def cmd_routine(args):
@@ -212,7 +321,7 @@ def cmd_watch(args):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="core", description="CORE desktop program")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
     sub.add_parser("login").set_defaults(func=cmd_login)
     s = sub.add_parser("sync"); s.add_argument("--days", type=int, default=14); s.set_defaults(func=cmd_sync)
     u = sub.add_parser("upcoming"); u.add_argument("--limit", type=int, default=20); u.set_defaults(func=cmd_upcoming)
@@ -238,6 +347,17 @@ def main(argv=None):
     tk.add_argument("--location", default="anywhere", choices=["home_only", "anywhere", "on_the_go"])
     tk.add_argument("--anchor", action="store_true", help="a hard departure like a bus or appointment")
     tk.set_defaults(func=cmd_task)
+    bs = sub.add_parser("bus", help="bus timetable: update | stops | next | plan | home | dest")
+    bs.add_argument("action", choices=["update", "stops", "next", "plan", "home", "dest"])
+    bs.add_argument("arg", nargs="?", help="update: a downloaded timetable zip (optional). stops: words. next / plan: the stop")
+    bs.add_argument("name", nargs="?", help="dest: the stop you get off at")
+    bs.add_argument("--walk", type=int, default=10, help="dest: minutes to walk from that stop to the door")
+    bs.add_argument("--to", help="plan: where you are going (a stop)")
+    bs.add_argument("--arrive-by", help="plan: HH:MM you must arrive by")
+    bs.add_argument("--route", help="next: only this route, e.g. 21")
+    bs.add_argument("--limit", type=int, default=5)
+    bs.set_defaults(func=cmd_bus)
+    sub.add_parser("ai", help="check that the local AI is installed").set_defaults(func=cmd_ai)
     sub.add_parser("now", help="what to do next, and how long until you must leave").set_defaults(func=cmd_now)
     cp = sub.add_parser("capture", help='quick add, e.g. capture Feed cats ~3m !leave #chore')
     cp.add_argument("text", nargs="+")
@@ -261,6 +381,8 @@ def main(argv=None):
     w.add_argument("--sync-minutes", type=int, default=5)
     w.set_defaults(func=cmd_watch)
     args = p.parse_args(argv)
+    if args.cmd is None:  # `python -m core` on its own opens the control panel
+        args = p.parse_args(["panel"])
     try:
         args.func(args)
     except (FileNotFoundError, ValueError) as exc:

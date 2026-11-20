@@ -195,3 +195,63 @@ def test_state_has_runway(tmp_path):
     r = panel.build_state(store, now)["runway"]
     assert r["mode"] == "normal" and r["prep_minutes"] == 3 and r["anchor"] == "Bus"
     assert r["label"].startswith("RUNWAY:") and r["top"]["title"] == "Feed cats"
+
+
+def test_http_capture_asks_then_saves(tmp_path, monkeypatch):
+    from core import smart
+    from test_smart import FakeClient, METAL
+    monkeypatch.setattr(smart, "get_client", lambda store: FakeClient(dict(METAL, event=None, before_event=False)))
+    server, url = _serve(tmp_path, None)
+    h = {"X-CORE-Panel": "1"}
+    try:
+        code, body = _call(url + "/api/capture", "POST", h, {"text": "take the parts to the workshop"})
+        assert code == 200 and json.loads(body)["needs"][0]["place"] == "workshop"
+        code, body = _call(url + "/api/capture", "POST", h,
+                           {"text": "take the parts to the workshop", "answers": {"workshop": 12}})
+        data = json.loads(body)
+        assert code == 200 and data["needs"] == [] and "34m" in data["summary"]
+        assert _call(url + "/api/capture", "POST", h, {"text": "x", "answers": {"w": "abc"}})[0] == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_http_warm_endpoint(tmp_path, monkeypatch):
+    from core import smart
+    called = []
+    monkeypatch.setattr(smart, "warm_up", lambda store: called.append(1))
+    server, url = _serve(tmp_path, None)
+    try:
+        assert _call(url + "/api/warm", "POST")[0] == 403
+        assert _call(url + "/api/warm", "POST", {"X-CORE-Panel": "1"})[0] == 200
+        assert called == [1]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_next_up_includes_tasks_due_soon_but_not_far_ones(tmp_path):
+    store = Store(tmp_path / "n.db")
+    now = datetime.now().astimezone()
+    store.replace_events([Event("e1", "Far event", now + timedelta(days=9), now + timedelta(days=9, hours=1))])
+    store.add_task("Later task", now + timedelta(days=3), now)
+    assert panel.build_state(store, now)["next"]["title"] == "Far event"
+    store.add_task("Urgent meeting", now + timedelta(hours=3), now)
+    nxt = panel.build_state(store, now)["next"]
+    assert (nxt["title"], nxt["source"]) == ("Urgent meeting", "task")
+    store.set_task_done(1 + 1, True, now)  # task 2 is the urgent meeting
+    assert panel.build_state(store, now)["next"]["title"] == "Far event"
+
+
+def test_sync_without_google_packages_gives_a_helpful_message(tmp_path, monkeypatch):
+    import builtins
+    real = builtins.__import__
+
+    def fake(name, *a, **k):
+        if name.endswith("gcal"):
+            raise ModuleNotFoundError("No module named 'googleapiclient'", name="googleapiclient")
+        return real(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", fake)
+    import pytest
+    with pytest.raises(RuntimeError, match="missing 'googleapiclient'"):
+        panel.sync_now(Store(tmp_path / "s.db"))

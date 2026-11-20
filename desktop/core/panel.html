@@ -50,7 +50,7 @@
                border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .addform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
   .addform input[type=text] { flex: 1 1 220px; }
-  .addform input { font: inherit; padding: 7px 10px; border-radius: 8px;
+  .addform input, .addform select { font: inherit; padding: 7px 10px; border-radius: 8px;
                    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .addform label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 5px; }
   .grouphead { margin: 14px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
@@ -125,8 +125,40 @@
       <button class="small danger" data-bulk="delete" id="bulkDelete" type="button">Delete</button>
     </div>
     <form id="capture" class="addform">
-      <input id="captureText" type="text" autocomplete="off" placeholder="Quick add: Feed cats ~3m !leave #chore   ·   @bus 14:30   ·   call bank in 20m"
-             title="~15m = how long, !leave = finish before leaving, #uni = category, @bus 14:30 = departure, in 20m / tomorrow 9am = when">
+      <input id="captureText" type="text" autocomplete="off" placeholder="Just type it: I have to deliver metal before my 4pm appointment   ·   or tags: Feed cats ~3m !leave">
+      <select id="quickPick" aria-label="Quick pick: ready-made tasks and times">
+        <option value="">Quick pick…</option>
+        <optgroup id="quickRecent" label="Recent"></optgroup>
+        <optgroup label="Chores before leaving">
+          <option data-kind="task" value="Feed the cats ~3m !leave #chore">Feed the cats (3m)</option>
+          <option data-kind="task" value="Pack my bag ~10m !leave">Pack my bag (10m)</option>
+          <option data-kind="task" value="Take out the bin ~5m !leave #chore">Take out the bin (5m)</option>
+          <option data-kind="task" value="Charge my laptop and phone ~5m !leave">Charge laptop and phone (5m)</option>
+        </optgroup>
+        <optgroup label="Everyday">
+          <option data-kind="task" value="Do the dishes ~15m #chore">Do the dishes (15m)</option>
+          <option data-kind="task" value="Laundry ~20m #chore">Laundry (20m)</option>
+          <option data-kind="task" value="Go for a run ~30m">Go for a run (30m)</option>
+        </optgroup>
+        <optgroup label="Uni">
+          <option data-kind="task" value="Study session ~1h #uni">Study session (1h)</option>
+          <option data-kind="task" value="Read a chapter ~30m #uni">Read a chapter (30m)</option>
+          <option data-kind="task" value="Work on assignment ~2h #uni">Work on assignment (2h)</option>
+        </optgroup>
+        <optgroup label="Add a time">
+          <option data-kind="time" value="in 30m">in 30 minutes</option>
+          <option data-kind="time" value="today">today</option>
+          <option data-kind="time" value="tonight">tonight</option>
+          <option data-kind="time" value="tomorrow 9am">tomorrow 9am</option>
+          <option data-kind="time" value="tomorrow">tomorrow</option>
+          <option data-kind="time" value="at noon">at noon</option>
+          <option data-kind="time" value="at 5pm">at 5pm</option>
+        </optgroup>
+        <optgroup label="Add a departure">
+          <option data-kind="time" value="@bus 8:30am">bus at 8:30am</option>
+          <option data-kind="time" value="@bus 5pm">bus at 5pm</option>
+        </optgroup>
+      </select>
     </form>
     <form id="addTask" class="addform">
       <input id="taskTitle" type="text" placeholder="Add a task, e.g. Chemistry essay" required>
@@ -192,8 +224,9 @@ function render(s) {
   renderTasks(s.tasks || {});
   renderRunway(s.runway);
   $("nextTitle").textContent = n ? n.title : "Nothing coming up";
+  $("nextTitle").title = n && n.source === "task" ? "A task due soon (not a calendar event)" : "";
   $("nextWhen").textContent = n ? fmt(n.start) : "Press Sync now if you expected events.";
-  $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` : "";
+  $("nextLeft").textContent = n ? `in ${human(n.minutes_left)}` + (n.source === "task" ? " · task" : "") : "";
 
   $("active").innerHTML = s.active.length ? s.active.map(a => `
     <div class="row"><div class="grow"><div class="title">${esc(a.message)}</div>
@@ -235,7 +268,7 @@ function renderRunway(r) {
   if (!r) return;
   const card = $("runwayCard");
   card.style.borderColor = r.warning ? "#ff3b30" : r.mode === "departure" ? "#ffb300" : "";
-  $("runwayMode").textContent = r.label + (r.anchor ? ` · ${r.anchor} at ${fmt(r.anchor_at)}` : "");
+  $("runwayMode").textContent = r.mode === "none" ? "" : r.label + (r.anchor ? ` · ${r.anchor} at ${fmt(r.anchor_at)}` : "");
   $("runwayTop").textContent = r.top ? `${r.top.title} [${r.top.minutes}m]`
     : (r.mode === "departure" ? "All set, time to go" : "Nothing to do right now");
   $("runwayWarn").textContent = r.warning || "";
@@ -246,6 +279,7 @@ function renderRunway(r) {
 
 function renderTasks(groups) {
   lastTasks = groups;
+  fillRecent(groups);
   const ids = new Set(Object.values(groups).flat().map(t => t.id));
   for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);  // drop tasks that no longer exist
   let html = "";
@@ -299,10 +333,52 @@ $("active").onclick = async ev => {
 };
 $("gap").onchange = load;
 
+// Quick pick: a ready-made task fills the box (you can still edit it); a time is added to the end.
+$("quickPick").onchange = ev => {
+  const opt = ev.target.selectedOptions[0], box = $("captureText");
+  if (opt && opt.value) {
+    box.value = opt.dataset.kind === "task" ? opt.value + " " : (box.value.trim() + " " + opt.value).trim() + " ";
+    box.focus();
+  }
+  ev.target.selectedIndex = 0;
+};
+function fillRecent(groups) {
+  const seen = new Set(), titles = [];
+  for (const t of Object.values(groups).flat()) {
+    if (t.parent_title || seen.has(t.title.toLowerCase())) continue;
+    seen.add(t.title.toLowerCase()); titles.push(t.title);
+    if (titles.length === 5) break;
+  }
+  $("quickRecent").hidden = !titles.length;
+  $("quickRecent").innerHTML = titles.map(t => `<option data-kind="task" value="${esc(t)}">${esc(t)}</option>`).join("");
+}
+
+let lastWarm = 0;  // ask CORE to load the local AI as soon as you start typing, so the answer is quick
+$("captureText").addEventListener("focus", () => {
+  if (Date.now() - lastWarm > 60000) { lastWarm = Date.now(); post("/api/warm").catch(() => {}); }
+});
+let pendingCapture = null;  // set while CORE is waiting for an answer such as a trip length
+const CAPTURE_HINT = $("captureText").placeholder;
 $("capture").onsubmit = async ev => {
   ev.preventDefault();
+  const box = $("captureText");
   try {
-    const r = await post("/api/capture", {text: $("captureText").value});
+    let body;
+    if (pendingCapture) {
+      const mins = parseInt(box.value, 10);
+      if (!(mins >= 0)) throw new Error("Answer with a number of minutes, e.g. 15");
+      body = {text: pendingCapture.text, answers: {...pendingCapture.answers, [pendingCapture.place]: mins}};
+    } else {
+      body = {text: box.value};
+    }
+    say(pendingCapture ? "Saving…" : "Thinking…");
+    const r = await post("/api/capture", body);
+    if (r.needs && r.needs.length) {
+      pendingCapture = {text: body.text, answers: body.answers || {}, place: r.needs[0].place};
+      box.value = ""; box.placeholder = r.needs[0].question; say(r.needs[0].question);
+      return;
+    }
+    pendingCapture = null; box.placeholder = CAPTURE_HINT;
     $("capture").reset(); say("Added: " + r.summary);
   } catch (e) { say(e.message, true); }
   load();
