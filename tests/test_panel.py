@@ -214,3 +214,17 @@ def test_http_capture_asks_then_saves(tmp_path, monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_http_warm_endpoint(tmp_path, monkeypatch):
+    from core import smart
+    called = []
+    monkeypatch.setattr(smart, "warm_up", lambda store: called.append(1))
+    server, url = _serve(tmp_path, None)
+    try:
+        assert _call(url + "/api/warm", "POST")[0] == 403
+        assert _call(url + "/api/warm", "POST", {"X-CORE-Panel": "1"})[0] == 200
+        assert called == [1]
+    finally:
+        server.shutdown()
+        server.server_close()

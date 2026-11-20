@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS acknowledged (
 
 
 LOCATIONS = ("home_only", "anywhere", "on_the_go")
-DEFAULT_SETTINGS = {"ai_enabled": "1", "ai_model": "qwen2.5:3b", "default_walk_buffer_minutes": "8", "wind_down_time": "21:00"}
+DEFAULT_SETTINGS = {"ai_enabled": "1", "ai_model": "qwen2.5:3b", "ai_keep_alive": "5m", "default_walk_buffer_minutes": "8", "wind_down_time": "21:00"}
 
 
 class Store:

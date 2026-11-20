@@ -254,6 +254,10 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                     return self._json(404, {"error": "unknown reminder"})
                 store.acknowledge("done|" + key, _now())
                 return self._json(200, {"ok": True})
+            if self.path == "/api/warm":
+                from . import smart
+                smart.warm_up(store)
+                return self._json(200, {"ok": True})
             if self.path == "/api/capture":
                 try:
                     answers = {str(k): int(v) for k, v in (body.get("answers") or {}).items()}

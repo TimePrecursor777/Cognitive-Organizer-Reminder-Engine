@@ -299,6 +299,10 @@ $("active").onclick = async ev => {
 };
 $("gap").onchange = load;
 
+let lastWarm = 0;  // ask CORE to load the local AI as soon as you start typing, so the answer is quick
+$("captureText").addEventListener("focus", () => {
+  if (Date.now() - lastWarm > 60000) { lastWarm = Date.now(); post("/api/warm").catch(() => {}); }
+});
 let pendingCapture = null;  // set while CORE is waiting for an answer such as a trip length
 const CAPTURE_HINT = $("captureText").placeholder;
 $("capture").onsubmit = async ev => {

@@ -47,7 +47,17 @@ def _save_rule(store: Store, text: str, now: datetime) -> Result:
 
 
 def get_client(store: Store):
-    return ai.OllamaClient(model=store.get_setting("ai_model") or ai.DEFAULT_MODEL)
+    return ai.OllamaClient(model=store.get_setting("ai_model") or ai.DEFAULT_MODEL,
+                           keep_alive=store.get_setting("ai_keep_alive") or "5m")
+
+
+def warm_up(store: Store) -> None:
+    """Start loading the model in the background (called when you click the capture box)."""
+    import threading
+    if store.get_setting("ai_enabled") != "1":
+        return
+    client = get_client(store)
+    threading.Thread(target=client.warm, daemon=True).start()
 
 
 def capture(store: Store, text: str, now: datetime, answers: dict | None = None, client=None) -> Result:

@@ -46,7 +46,7 @@ class Understanding:
 
 class OllamaClient:
     def __init__(self, host: str = DEFAULT_HOST, model: str = DEFAULT_MODEL,
-                 keep_alive: str = "1m", timeout: float = 90.0):
+                 keep_alive: str = "5m", timeout: float = 90.0):
         self.host, self.model, self.keep_alive, self.timeout = host.rstrip("/"), model, keep_alive, timeout
 
     def _request(self, path: str, payload: dict | None, timeout: float):
@@ -63,9 +63,16 @@ class OllamaClient:
             return False
         return any(n in (self.model, self.model + ":latest") for n in names)
 
+    def warm(self) -> None:
+        """Load the model into memory ahead of time (an empty request), so the next sentence is fast."""
+        try:
+            self._request("/api/generate", {"model": self.model, "keep_alive": self.keep_alive}, 120)
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+
     def chat(self, system: str, user: str) -> str:
         payload = {"model": self.model, "stream": False, "format": "json",
-                   "keep_alive": self.keep_alive, "options": {"temperature": 0},
+                   "keep_alive": self.keep_alive, "options": {"temperature": 0, "num_predict": 160},
                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         try:
             return self._request("/api/chat", payload, self.timeout)["message"]["content"]
