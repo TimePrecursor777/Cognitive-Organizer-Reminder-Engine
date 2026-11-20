@@ -90,15 +90,41 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
 
 
 def tasks_state(store: Store, now: datetime) -> dict:
-    all_tasks = store.tasks()
-    titles = {t.id: t.title for t in all_tasks}
+    everything = store.tasks(include_done=True, include_archived=True)
+    titles = {t.id: t.title for t in everything}
 
     def view(t):
         return {"id": t.id, "title": t.title, "due": _iso(t.due) if t.due else None,
                 "parent_title": titles.get(t.parent_id)}
 
-    groups = tasks.group_tasks(all_tasks, now)
-    return {name: [view(t) for t in items] for name, items in groups.items()}
+    groups = {name: [view(t) for t in items]
+              for name, items in tasks.group_tasks([t for t in everything], now).items()}
+    groups["done"] = [view(t) for t in everything if t.done and not t.archived]
+    groups["archived"] = [view(t) for t in everything if t.archived]
+    return groups
+
+
+BULK_ACTIONS = ("done", "undone", "archive", "restore", "delete")
+
+
+def bulk_task_action(store: Store, ids: list[int], action: str, now: datetime) -> int:
+    """Apply one action to several tasks. Returns how many tasks were found."""
+    if action not in BULK_ACTIONS:
+        raise ValueError(f"Unknown action '{action}'.")
+    changed = 0
+    for task_id in ids:
+        if action == "done":
+            ok = store.set_task_done(task_id, True, now)
+        elif action == "undone":
+            ok = store.set_task_done(task_id, False, now)
+        elif action == "archive":
+            ok = store.set_task_archived(task_id, True, now)
+        elif action == "restore":
+            ok = store.set_task_done(task_id, False, now) & store.set_task_archived(task_id, False, now)
+        else:
+            ok = store.delete_task(task_id)
+        changed += bool(ok)
+    return changed
 
 
 def add_task(store: Store, title: str, due_text: str, split: bool, now: datetime) -> int:
@@ -188,6 +214,13 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 except ValueError as exc:
                     return self._json(400, {"error": str(exc)})
                 return self._json(200, {"id": task_id})
+            if self.path == "/api/task/bulk":
+                try:
+                    ids = [int(i) for i in body.get("ids", [])]
+                    changed = bulk_task_action(store, ids, str(body.get("action", "")), _now())
+                except (TypeError, ValueError) as exc:
+                    return self._json(400, {"error": str(exc)})
+                return self._json(200, {"changed": changed})
             if self.path in ("/api/task/done", "/api/task/delete"):
                 try:
                     task_id = int(body.get("id", 0))

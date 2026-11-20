@@ -133,7 +133,7 @@ def _pseudo_event(task: Task) -> Event:
 
 def reminders_for_task(task: Task, parent: Task | None = None) -> list[Reminder]:
     """Nudges for one task. Steps get a single morning-of reminder; main tasks get a countdown."""
-    if task.done or task.due is None:
+    if task.done or task.archived or task.due is None:
         return []
     ev = _pseudo_event(task)
     tz = task.due.tzinfo
@@ -164,11 +164,11 @@ def reminders_for_tasks(tasks: list[Task]) -> list[Reminder]:
 
 
 def group_tasks(tasks: list[Task], now: datetime) -> dict[str, list[Task]]:
-    """Overdue / Today / Upcoming / Someday, for tasks that aren't done."""
+    """Overdue / Today / Upcoming / Someday, for tasks that aren't done or archived."""
     groups: dict[str, list[Task]] = {"overdue": [], "today": [], "upcoming": [], "someday": []}
     local_today = now.astimezone().date() if now.tzinfo else now.date()
     for t in tasks:
-        if t.done:
+        if t.done or t.archived:
             continue
         if t.due is None:
             groups["someday"].append(t)

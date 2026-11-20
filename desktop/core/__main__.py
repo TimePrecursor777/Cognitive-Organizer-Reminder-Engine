@@ -6,7 +6,7 @@
     python -m core next       show the next event and its countdown
     python -m core check      find events that overlap or are too close together
     python -m core panel      open the control panel in your browser
-    python -m core task       add / list / done / delete tasks (things not on your calendar)
+    python -m core task       add / list / done / archive / delete tasks (things not on your calendar)
     python -m core watch      keep running: sync every 5 min and print reminders when due
 """
 import argparse
@@ -115,9 +115,14 @@ def cmd_task(args):
         if not (args.arg or "").isdigit():
             raise ValueError(f"Say which task number: task {args.action} 3  (numbers are in `task list`).")
         task_id = int(args.arg)
-        ok = (store.set_task_done(task_id, True, now) if args.action == "done"
-              else store.delete_task(task_id))
-        print(("Done." if args.action == "done" else "Deleted.") if ok else f"No task with number {task_id}.")
+        actions = {
+            "done": (lambda: store.set_task_done(task_id, True, now), "Marked done."),
+            "undone": (lambda: store.set_task_done(task_id, False, now), "Marked not done."),
+            "archive": (lambda: store.set_task_archived(task_id, True, now), "Archived."),
+            "delete": (lambda: store.delete_task(task_id), "Deleted."),
+        }
+        run, message = actions[args.action]
+        print(message if run() else f"No task with number {task_id}.")
 
 
 def cmd_watch(args):
@@ -161,7 +166,7 @@ def main(argv=None):
     pn.add_argument("--sync-minutes", type=int, default=5, help="auto-sync interval; 0 turns it off")
     pn.set_defaults(func=cmd_panel)
     tk = sub.add_parser("task")
-    tk.add_argument("action", choices=["add", "list", "done", "delete"])
+    tk.add_argument("action", choices=["add", "list", "done", "undone", "archive", "delete"])
     tk.add_argument("arg", nargs="?", help="add: the task name. done / delete: the task number")
     tk.add_argument("--due", help="e.g. 5/12, 5/12/26, friday, tomorrow, 2026-12-05, optionally with a time like \"5/12 14:30\" (a date alone means 5 PM)")
     tk.add_argument("--split", action="store_true", help="split a big task into steps before its due date")

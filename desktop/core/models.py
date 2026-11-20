@@ -28,3 +28,4 @@ class Task:
     parent_id: int | None  # set for steps of a bigger task
     done: bool
     created: datetime
+    archived: bool = False

@@ -158,3 +158,50 @@ def test_store_task_lifecycle(tmp_path):
     assert s.set_task_done(c, False, NOW) and c in [t.id for t in s.tasks()]
     assert s.delete_task(a) and [t.id for t in s.tasks()] == [c]  # step deleted with its parent
     assert not s.delete_task(999) and not s.set_task_done(999, True, NOW)
+
+
+def test_done_cascades_to_steps_but_undone_does_not(tmp_path):
+    s = Store(tmp_path / "t.db")
+    parent = s.add_task("Essay", NOW + timedelta(days=9), NOW)
+    step = s.add_task("Draft", NOW + timedelta(days=5), NOW, parent_id=parent)
+    s.set_task_done(parent, True, NOW)
+    assert s.tasks() == []  # both done
+    assert {t.id for t in s.tasks(include_done=True)} == {parent, step}
+    s.set_task_done(parent, False, NOW)
+    assert [t.id for t in s.tasks()] == [parent]  # the step stays done
+
+
+def test_archive_hides_task_and_steps_and_restores(tmp_path):
+    s = Store(tmp_path / "t.db")
+    parent = s.add_task("Essay", NOW + timedelta(days=9), NOW)
+    step = s.add_task("Draft", NOW + timedelta(days=5), NOW, parent_id=parent)
+    other = s.add_task("Laundry", None, NOW)
+    assert s.set_task_archived(parent, True, NOW)
+    assert [t.id for t in s.tasks()] == [other]
+    archived = s.tasks(include_archived=True)
+    assert {t.id for t in archived if t.archived} == {parent, step}
+    assert s.set_task_archived(parent, False, NOW)
+    assert {t.id for t in s.tasks()} == {parent, step, other}
+    assert not s.set_task_archived(999, True, NOW)
+
+
+def test_archived_and_done_tasks_get_no_reminders_or_groups():
+    due = NOW + timedelta(days=5)
+    archived = Task(1, "A", due, None, False, NOW, archived=True)
+    assert tasks.reminders_for_task(archived) == []
+    assert tasks.group_tasks([archived], NOW)["upcoming"] == []
+
+
+def test_old_database_without_archive_column_is_upgraded(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+        due TEXT, parent_id INTEGER, done_at TEXT, created TEXT NOT NULL);
+        INSERT INTO tasks (title, created) VALUES ('Old task', '2026-11-20T10:00:00+13:00');""")
+    conn.commit()
+    conn.close()
+    s = Store(path)
+    (t,) = s.tasks()
+    assert t.title == "Old task" and t.archived is False
+    assert s.set_task_archived(t.id, True, NOW) and s.tasks() == []

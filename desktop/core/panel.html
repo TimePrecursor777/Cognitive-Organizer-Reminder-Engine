@@ -58,6 +58,22 @@
   .task input[type=checkbox] { width: 18px; height: 18px; flex: none; }
   .task .x { border: 0; background: none; color: var(--muted); padding: 2px 8px; font-size: 18px; line-height: 1; }
   .task .step { margin-left: 18px; }
+  .cardhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .cardhead h2 { margin: 0; flex: 1; }
+  button.small { padding: 4px 10px; font-size: 13px; }
+  button.danger { color: var(--bad); border-color: var(--bad); }
+  .datewrap { position: relative; display: flex; gap: 4px; align-items: center; }
+  .datewrap input[type=text] { width: 120px; }
+  .iconbtn { padding: 6px 8px; display: flex; align-items: center; }
+  .iconbtn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+  .hiddenpicker { position: absolute; left: 0; bottom: 0; width: 0; height: 0; opacity: 0;
+                  border: 0; padding: 0; pointer-events: none; }
+  #bulkbar { display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0 4px; }
+  #bulkbar.on { display: flex; }
+  .grouphead.done, .grouphead.archived { color: var(--muted); }
+  .row.done .title { text-decoration: line-through; color: var(--muted); }
+  .row.archived { opacity: .7; }
+  .linkbtn { border: 0; background: none; color: var(--accent); padding: 8px 0 0; font-size: 13px; }
   #msg { font-size: 13px; color: var(--muted); }
   #msg.error { color: var(--bad); }
 </style>
@@ -92,10 +108,22 @@
   </section>
 
   <section class="card wide">
-    <h2>Tasks</h2>
+    <div class="cardhead"><h2>Tasks</h2><button id="selToggle" class="small" type="button">Select</button></div>
+    <div id="bulkbar">
+      <span id="selCount" class="muted">0 selected</span>
+      <button class="small" data-bulk="done" type="button">Mark done</button>
+      <button class="small" data-bulk="archive" type="button">Archive</button>
+      <button class="small" data-bulk="restore" type="button">Restore</button>
+      <button class="small danger" data-bulk="delete" id="bulkDelete" type="button">Delete</button>
+    </div>
     <form id="addTask" class="addform">
       <input id="taskTitle" type="text" placeholder="Add a task, e.g. Chemistry essay" required>
-      <input id="taskDate" type="text" maxlength="10" size="12" autocomplete="off" placeholder="Due: 5/12/26" title="Day/month/year: 5/12, 5/12/26, friday, tomorrow">
+      <span class="datewrap">
+        <input id="taskDate" type="text" maxlength="10" autocomplete="off" placeholder="Due: 5/12/26" title="Type day/month/year (5/12, 5/12/26, friday, tomorrow) or use the calendar">
+        <button id="pickDate" class="iconbtn" type="button" title="Pick from a calendar" aria-label="Pick a date from a calendar">
+          <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>
+        <input id="datePicker" class="hiddenpicker" type="date" tabindex="-1" aria-hidden="true">
+      </span>
       <input id="taskTime" type="time" title="Due time (optional, default 5 PM)">
       <label><input id="taskSplit" type="checkbox"> Split into steps</label>
       <button class="primary" type="submit">Add</button>
@@ -119,7 +147,9 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const fmt = iso => new Date(iso).toLocaleString([], {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+const withYear = (d, o) => (d.getFullYear() !== new Date().getFullYear() ? Object.assign(o, {year: "numeric"}) : o);
+const fmt = iso => { const d = new Date(iso);
+  return d.toLocaleString([], withYear(d, {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})); };
 const time = iso => new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const span = (a, b) => `${fmt(a)} – ${time(b)}`;
@@ -166,24 +196,48 @@ function render(s) {
 
   $("events").innerHTML = s.events.length ? s.events.slice(0, 30).map(e => `
     <div class="row"><div class="grow"><div class="title">${esc(e.title)}</div>
-      <div class="muted" style="font-size:13px">${e.all_day ? new Date(e.start).toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"}) + " · all day" : span(e.start, e.end)}</div></div>
+      <div class="muted" style="font-size:13px">${e.all_day ? new Date(e.start).toLocaleDateString([], withYear(new Date(e.start), {weekday: "short", day: "numeric", month: "short"})) + " · all day" : span(e.start, e.end)}</div></div>
       ${e.flags.map(f => `<span class="tag ${f}">${f === "overlap" ? "overlap" : "too close"}</span>`).join(" ")}</div>`).join("")
     : `<div class="muted">No upcoming events.</div>`;
 }
 
-const GROUPS = [["overdue", "Overdue"], ["today", "Today"], ["upcoming", "Upcoming"], ["someday", "Someday"]];
+const GROUPS = [["overdue", "Overdue"], ["today", "Today"], ["upcoming", "Upcoming"], ["someday", "Someday"], ["done", "Done"]];
+let lastTasks = {}, selectMode = false, showArchived = false;
+const selected = new Set();
+
+function taskRow(t, kind) {
+  const box = selectMode
+    ? `<input type="checkbox" data-sel="${t.id}" ${selected.has(t.id) ? "checked" : ""} aria-label="Select task">`
+    : `<input type="checkbox" data-done="${t.id}" ${kind === "done" ? "checked" : ""} ${kind === "archived" ? "disabled" : ""} aria-label="Mark done">`;
+  const sub = (t.parent_title ? "Step of " + esc(t.parent_title) + (t.due ? " · " : "") : "")
+            + (t.due ? "due " + fmt(t.due) : (t.parent_title ? "" : "no due date"));
+  return `<div class="row task ${kind}">${box}
+    <div class="grow ${t.parent_title ? "step" : ""}"><div class="title">${esc(t.title)}</div>
+      <div class="muted" style="font-size:13px">${sub}</div></div>
+    ${selectMode ? "" : `<button class="x" data-del="${t.id}" title="Delete" aria-label="Delete">×</button>`}</div>`;
+}
+
 function renderTasks(groups) {
+  lastTasks = groups;
+  const ids = new Set(Object.values(groups).flat().map(t => t.id));
+  for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);  // drop tasks that no longer exist
   let html = "";
   for (const [key, label] of GROUPS) {
     const items = groups[key] || [];
     if (!items.length) continue;
-    html += `<div class="grouphead ${key}">${label}</div>` + items.map(t => `
-      <div class="row task"><input type="checkbox" data-done="${t.id}" aria-label="Mark done">
-        <div class="grow ${t.parent_title ? "step" : ""}"><div class="title">${esc(t.title)}</div>
-          <div class="muted" style="font-size:13px">${t.parent_title ? "Step of " + esc(t.parent_title) + (t.due ? " · " : "") : ""}${t.due ? "due " + fmt(t.due) : (t.parent_title ? "" : "no due date")}</div></div>
-        <button class="x" data-del="${t.id}" title="Delete" aria-label="Delete">×</button></div>`).join("");
+    html += `<div class="grouphead ${key}">${label}${key === "done" ? ` (${items.length})` : ""}</div>`
+          + items.map(t => taskRow(t, key === "done" ? "done" : "open")).join("");
+  }
+  const archived = groups.archived || [];
+  if (archived.length) {
+    html += `<button class="linkbtn" id="toggleArchived" type="button">${showArchived ? "Hide" : "Show"} archived (${archived.length})</button>`;
+    if (showArchived) html += `<div class="grouphead archived">Archived</div>` + archived.map(t => taskRow(t, "archived")).join("");
   }
   $("tasks").innerHTML = html || `<div class="muted" style="margin-top:10px">No tasks yet. Add your first one above.</div>`;
+  $("selToggle").textContent = selectMode ? "Cancel" : "Select";
+  $("bulkbar").classList.toggle("on", selectMode);
+  $("selCount").textContent = `${selected.size} selected`;
+  document.querySelectorAll("#bulkbar [data-bulk]").forEach(b => b.disabled = selected.size === 0);
 }
 
 function say(text, error) { $("msg").textContent = text; $("msg").className = error ? "error" : ""; }
@@ -229,14 +283,54 @@ $("addTask").onsubmit = async ev => {
   load();
 };
 $("tasks").onclick = async ev => {
-  const d = ev.target.dataset || {};
+  const t = ev.target, d = t.dataset || {};
   try {
-    if (d.done) await post("/api/task/done", {id: Number(d.done), done: true});
+    if (t.id === "toggleArchived") { showArchived = !showArchived; return renderTasks(lastTasks); }
+    if (d.sel) {
+      const id = Number(d.sel);
+      t.checked ? selected.add(id) : selected.delete(id);
+      return renderTasks(lastTasks);
+    }
+    if (d.done) await post("/api/task/done", {id: Number(d.done), done: t.checked});
     else if (d.del) await post("/api/task/delete", {id: Number(d.del)});
     else return;
   } catch (e) { say(e.message, true); }
   load();
 };
+
+$("selToggle").onclick = () => { selectMode = !selectMode; selected.clear(); renderTasks(lastTasks); };
+let deleteArmed = null;
+$("bulkbar").onclick = async ev => {
+  const action = ev.target.dataset && ev.target.dataset.bulk;
+  if (!action || !selected.size) return;
+  if (action === "delete") {  // two clicks, so a slip doesn't lose work
+    if (!deleteArmed) {
+      $("bulkDelete").textContent = `Really delete ${selected.size}?`;
+      deleteArmed = setTimeout(() => { deleteArmed = null; $("bulkDelete").textContent = "Delete"; }, 4000);
+      return;
+    }
+    clearTimeout(deleteArmed); deleteArmed = null; $("bulkDelete").textContent = "Delete";
+  }
+  try {
+    const r = await post("/api/task/bulk", {ids: [...selected], action});
+    say(`${r.changed} task${r.changed === 1 ? "" : "s"} updated`);
+    selected.clear();
+  } catch (e) { say(e.message, true); }
+  load();
+};
+
+// Calendar button: opens the browser's date picker, limited to sensible years.
+(() => {
+  const dp = $("datePicker"), today = new Date(), pad = n => String(n).padStart(2, "0");
+  const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  dp.min = iso(today);
+  dp.max = iso(new Date(today.getFullYear() + 10, 11, 31));
+  $("pickDate").onclick = () => { try { dp.showPicker(); } catch (e) { dp.focus(); dp.click(); } };
+  dp.onchange = () => {
+    const [y, m, d] = dp.value.split("-");
+    if (y) $("taskDate").value = `${Number(d)}/${Number(m)}/${y}`;
+  };
+})();
 
 load();
 setInterval(load, 5000);
