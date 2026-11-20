@@ -27,7 +27,7 @@ python -m core upcoming   # lists reminders it will give you
 python -m core next       # next event + ring countdown preview
 python -m core check      # finds overlapping events and ones too close together
 python -m core panel      # opens the control panel in your browser
-python -m core task list  # your tasks (also: task add, task done, task delete)
+python -m core task list  # your tasks (also: task add, done, archive, delete)
 python -m core watch      # keeps running and prints reminders when due
 ```
 
@@ -50,12 +50,16 @@ python -m core task add "Buy bin bags"
 python -m core task add "Chemistry essay" --due 4/12/26 --split
 python -m core task list
 python -m core task done 3
+python -m core task archive 3
 python -m core task delete 3
 ```
 
 - **Dates are day/month/year.** All of these work: `4/12`, `4/12/26`, `04/12/2026`, `tomorrow`, `friday` (the next Friday) and `2026-12-04`. With no year it means the next 4 December, and a two-digit year like `26` means 2026. A date with no time means **5 PM**; add a time like `--due "4/12 14:30"` for a specific time (the panel has a time box too). Impossible dates like `31/02` or a year that's far off (`5/12/2099`) are refused with a message.
 - **Split into steps** spreads steps over the time before the deadline. Essays, reports and assignments get read-the-brief, research, draft and edit steps; exams and tests get topic list, study, practice and review steps; anything else gets start, halfway and finish. It needs a due date at least 3 days away. This is where a local AI model can help later.
-- The panel groups tasks into **Overdue, Today, Upcoming and Someday**, so you can see what to do first.
+- The panel groups tasks into **Overdue, Today, Upcoming and Someday**, so you can see what to do first. Years are shown on dates that aren't in the current year.
+- **Ticking a task marks it done but keeps it**: it moves to a **Done** section, struck through, and you can untick it to bring it back. Ticking a task with steps marks its steps done too.
+- **Select** (top right of the Tasks card) lets you tick several tasks and then **Mark done**, **Archive**, **Restore** or **Delete** them together. Archived tasks are hidden behind *Show archived*, and **Restore** brings them back. Delete asks you to click twice.
+- The **calendar button** next to the due-date box lets you click a date instead of typing it.
 - Reminders: a task gets "N days left" at 9 AM for the 3 days before, "Due today" at 9 AM, and a nudge 1 hour before. A step gets one reminder at 9 AM on its day. `python -m core watch` prints these.
 
 ## Control panel

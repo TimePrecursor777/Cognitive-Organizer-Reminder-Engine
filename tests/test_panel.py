@@ -129,3 +129,39 @@ def test_http_task_flow(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_http_done_stays_visible_and_bulk_actions(tmp_path):
+    server, url = _serve(tmp_path, None)
+    h = {"X-CORE-Panel": "1"}
+
+    def state():
+        return json.loads(_call(url + "/api/state")[1])["tasks"]
+
+    try:
+        ids = [json.loads(_call(url + "/api/task/add", "POST", h, {"title": t, "due": "tomorrow"})[1])["id"]
+               for t in ("One", "Two", "Three")]
+        assert _call(url + "/api/task/done", "POST", h, {"id": ids[0], "done": True})[0] == 200
+        st = state()
+        assert [t["title"] for t in st["done"]] == ["One"]          # stays visible
+        assert "One" not in [t["title"] for t in st["upcoming"]]
+        _call(url + "/api/task/done", "POST", h, {"id": ids[0], "done": False})
+        assert state()["done"] == []                                  # can be un-ticked
+
+        code, body = _call(url + "/api/task/bulk", "POST", h, {"ids": ids[:2], "action": "archive"})
+        assert code == 200 and json.loads(body)["changed"] == 2
+        st = state()
+        assert [t["title"] for t in st["archived"]] == ["One", "Two"]
+        assert [t["title"] for t in st["upcoming"]] == ["Three"]
+        _call(url + "/api/task/bulk", "POST", h, {"ids": [ids[0]], "action": "restore"})
+        assert [t["title"] for t in state()["archived"]] == ["Two"]
+        _call(url + "/api/task/bulk", "POST", h, {"ids": ids, "action": "done"})
+        assert [t["title"] for t in state()["done"]] == ["One", "Three"]  # archived Two stays archived
+        assert json.loads(_call(url + "/api/task/bulk", "POST", h, {"ids": ids, "action": "delete"})[1])["changed"] == 3
+        assert state()["done"] == [] and state()["archived"] == []
+        assert _call(url + "/api/task/bulk", "POST", h, {"ids": ids, "action": "explode"})[0] == 400
+        assert _call(url + "/api/task/bulk", "POST", h, {"ids": ["x"], "action": "done"})[0] == 400
+        assert _call(url + "/api/task/bulk", "POST", body={"ids": ids, "action": "done"})[0] == 403
+    finally:
+        server.shutdown()
+        server.server_close()

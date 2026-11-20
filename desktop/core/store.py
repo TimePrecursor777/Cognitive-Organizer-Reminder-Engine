@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     due TEXT,
     parent_id INTEGER,
     done_at TEXT,
-    created TEXT NOT NULL
+    created TEXT NOT NULL,
+    archived_at TEXT
 );
 CREATE TABLE IF NOT EXISTS acknowledged (
     reminder_key TEXT PRIMARY KEY,
@@ -33,6 +34,14 @@ class Store:
     def __init__(self, path: Path | str):
         self.conn = sqlite3.connect(str(path))
         self.conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Bring databases made by older versions up to date."""
+        columns = {row[1] for row in self.conn.execute("PRAGMA table_info(tasks)")}
+        if "archived_at" not in columns:
+            with self.conn:
+                self.conn.execute("ALTER TABLE tasks ADD COLUMN archived_at TEXT")
 
     def replace_events(self, events: list[Event], calendar: str = "primary") -> None:
         """Make the local copy match what Google returned for this calendar."""
@@ -71,22 +80,39 @@ class Store:
             )
         return cur.lastrowid
 
-    def tasks(self, include_done: bool = False) -> list[Task]:
+    def tasks(self, include_done: bool = False, include_archived: bool = False) -> list[Task]:
+        conditions = []
+        if not include_done:
+            conditions.append("done_at IS NULL")
+        if not include_archived:
+            conditions.append("archived_at IS NULL")
         rows = self.conn.execute(
-            "SELECT id, title, due, parent_id, done_at, created FROM tasks"
-            + ("" if include_done else " WHERE done_at IS NULL")
+            "SELECT id, title, due, parent_id, done_at, created, archived_at FROM tasks"
+            + (" WHERE " + " AND ".join(conditions) if conditions else "")
             + " ORDER BY due IS NULL, due, id"
         ).fetchall()
         return [Task(r[0], r[1], datetime.fromisoformat(r[2]) if r[2] else None, r[3],
-                     r[4] is not None, datetime.fromisoformat(r[5])) for r in rows]
+                     r[4] is not None, datetime.fromisoformat(r[5]), r[6] is not None) for r in rows]
 
     def get_task(self, task_id: int) -> Task | None:
-        return next((t for t in self.tasks(include_done=True) if t.id == task_id), None)
+        return next((t for t in self.tasks(True, True) if t.id == task_id), None)
 
     def set_task_done(self, task_id: int, done: bool, at: datetime) -> bool:
+        """Mark a task done (its steps too) or not done (just this task)."""
+        stamp = at.isoformat() if done else None
         with self.conn:
-            cur = self.conn.execute("UPDATE tasks SET done_at = ? WHERE id = ?",
-                                    (at.isoformat() if done else None, task_id))
+            cur = self.conn.execute("UPDATE tasks SET done_at = ? WHERE id = ?", (stamp, task_id))
+            if done:
+                self.conn.execute("UPDATE tasks SET done_at = COALESCE(done_at, ?) WHERE parent_id = ?",
+                                  (stamp, task_id))
+        return cur.rowcount > 0
+
+    def set_task_archived(self, task_id: int, archived: bool, at: datetime) -> bool:
+        """Hide a task (and its steps) from the main list, or bring it back."""
+        stamp = at.isoformat() if archived else None
+        with self.conn:
+            cur = self.conn.execute("UPDATE tasks SET archived_at = ? WHERE id = ?", (stamp, task_id))
+            self.conn.execute("UPDATE tasks SET archived_at = ? WHERE parent_id = ?", (stamp, task_id))
         return cur.rowcount > 0
 
     def delete_task(self, task_id: int) -> bool:
