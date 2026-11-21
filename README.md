@@ -91,6 +91,8 @@ In **Routines & bus**, add your home address and a Google Maps API key (Routes A
 - **Windows pop-up notifications** for reminders and Departure Runway alerts. After a sleep or restart you only get reminders from the last 30 minutes.
 - Syncs every 5 minutes and serves the panel. Click the icon to open the panel; right-click for *Sync now*, *Mark top task done* and *Quit CORE*.
 
+**"Time to leave" card.** When a departure is coming, a small always-on-top card appears at the top of the screen: "Leave in 10 min" with what's leaving (for example `Bus 3 leaves at 08:31`) and a live countdown, then "Time to go" at the door time. It never takes keyboard focus, goes away by itself, and each card shows once per departure. Preview it with `python -m core overlay`. Turn it off with `python -m core setting overlay_enabled 0` (you then get normal pop-ups).
+
 Start it with Windows: `python -m core autostart on` (undo with `off`). If it doesn't start, see `tray.log` in `%APPDATA%\CORE`. After pulling, run `pip install -r desktop/requirements.txt` once.
 
 ## Reminder rules

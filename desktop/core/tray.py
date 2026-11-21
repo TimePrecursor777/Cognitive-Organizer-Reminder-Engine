@@ -13,7 +13,7 @@ import time
 import webbrowser
 from datetime import datetime, timedelta
 
-from . import notifier, panel, rules, runway
+from . import notifier, overlay as overlay_mod, panel, rules, runway
 from .config import db_path
 from .models import Reminder
 from .store import Store
@@ -139,6 +139,9 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
     def notify(reminder: Reminder) -> None:
         icon.notify(reminder.message, "CORE reminder")
 
+    cards = overlay_mod.Overlay()
+    cards.start()  # the "time to leave" card; falls back to normal pop-ups if it can't start
+
     def worker():
         last_check = _now()
         while not stop.is_set():
@@ -156,7 +159,12 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
                 state["sync"] = now
             store.generate_routine_tasks(now)
             notifier.fire_due(store, last_check, now, notify)
-            notifier.fire_runway(store, now, lambda text: icon.notify(text, "CORE: time to get moving"))
+            use_card = cards.available and store.get_setting("overlay_enabled") != "0"
+            notifier.fire_runway(store, now, lambda text: icon.notify(text, "CORE: time to get moving"),
+                                 skip=("go",) if use_card else ())
+            if use_card:
+                for card in overlay_mod.cards_due(store, now):
+                    cards.show(card)
             last_check = now
             fraction, colour = icon_state(store, now)
             icon.icon = make_icon_image(fraction, colour)
