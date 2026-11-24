@@ -431,3 +431,13 @@ def test_typical_departure_is_next_weekday_8am():
     sat = datetime(2026, 11, 21, 11, 0, tzinfo=TZ)
     assert maps._typical_departure(sat) == "2026-11-22T19:00:00Z"  # Monday 8am NZ
     assert maps._typical_departure(datetime(2026, 11, 24, 9, 0, tzinfo=TZ)) == "2026-11-24T19:00:00Z"  # Wed 8am NZ
+
+
+def test_background_sync_never_opens_a_browser(tmp_path, monkeypatch):
+    import pytest
+    from core import gcal
+    tok = tmp_path / "token.json"
+    tok.write_text(json.dumps({"scopes": ["https://www.googleapis.com/auth/calendar.readonly"]}))
+    monkeypatch.setattr(gcal, "token_path", lambda: tok)
+    with pytest.raises(gcal.SignInNeeded):
+        gcal.get_credentials(interactive=False)

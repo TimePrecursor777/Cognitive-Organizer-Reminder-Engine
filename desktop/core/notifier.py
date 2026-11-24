@@ -28,7 +28,7 @@ def fire_due(store: Store, since: datetime, now: datetime,
 
 
 def fire_runway(store: Store, now: datetime, notify: Callable[[str], None],
-                max_age: timedelta = MAX_AGE) -> list[str]:
+                max_age: timedelta = MAX_AGE, skip: tuple[str, ...] = ()) -> list[str]:
     """Pop-up messages for the Departure Runway, each shown once per departure:
 
     - Departure Mode begins (time to start the get-ready chores),
@@ -42,6 +42,8 @@ def fire_runway(store: Store, now: datetime, notify: Callable[[str], None],
     sent = []
 
     def once(key: str, text: str, due_at: datetime) -> None:
+        if key in skip:  # something else (the overlay card) announces this one
+            return
         if now - due_at > max_age:  # e.g. the PC was off: don't announce something long past
             return
         full = f"runway:{key}:{base}"

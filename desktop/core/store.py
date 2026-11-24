@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS acknowledged (
 
 ARCHIVE_DAYS = 14  # archived tasks are kept this long before being deleted for good
 LOCATIONS = ("home_only", "anywhere", "on_the_go")
-DEFAULT_SETTINGS = {"bus_stop_cushion_minutes": "5", "ai_enabled": "1", "ai_model": "qwen2.5:3b", "ai_keep_alive": "5m", "default_walk_buffer_minutes": "8", "wind_down_time": "21:00"}
+DEFAULT_SETTINGS = {"bus_stop_cushion_minutes": "5", "ai_enabled": "1", "ai_model": "qwen2.5:3b", "ai_keep_alive": "5m", "default_walk_buffer_minutes": "8", "wind_down_time": "21:00", "overlay_enabled": "1"}
 
 
 class Store:

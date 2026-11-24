@@ -7,6 +7,7 @@
     python -m core check      find events that overlap or are too close together
     python -m core panel      open the control panel in your browser
     python -m core tray       run in the background with a tray icon and pop-up reminders
+    python -m core overlay    preview the "time to leave" card
     python -m core autostart  on | off | status: start the tray app when Windows starts
     python -m core task       add / list / done / archive / delete tasks (things not on your calendar)
     python -m core now        what to do next and when to leave
@@ -90,6 +91,23 @@ def cmd_check(args):
 def cmd_panel(args):
     from . import panel
     panel.run(port=args.port, open_browser=not args.no_browser, sync_minutes=args.sync_minutes)
+
+
+def cmd_overlay(args):
+    """Show a sample "time to leave" card for a few seconds, so you can see what it looks like."""
+    import time
+
+    from . import overlay
+    now = _now()
+    cards = overlay.Overlay()
+    if not cards.start():
+        raise ValueError("Couldn't open the card window (tkinter missing?). CORE will use normal pop-ups instead.")
+    cards.show(overlay.Card("headsup", "Leave in 10 min", "Bus 3 leaves at " + (now + timedelta(minutes=18)).strftime("%H:%M"),
+                            now + timedelta(minutes=10), "Out the door in", "OK", 12))
+    time.sleep(13)
+    cards.show(overlay.Card("leave", "Time to go", "Bus 3 leaves at " + (now + timedelta(minutes=8)).strftime("%H:%M"),
+                            now + timedelta(minutes=8), "Bus 3 leaves in", "I'm going", 12))
+    time.sleep(13)
 
 
 def cmd_tray(args):
@@ -356,6 +374,7 @@ def main(argv=None):
     pn.add_argument("--no-browser", action="store_true", help="don't open the browser automatically")
     pn.add_argument("--sync-minutes", type=int, default=5, help="auto-sync interval; 0 turns it off")
     pn.set_defaults(func=cmd_panel)
+    sub.add_parser("overlay").set_defaults(func=cmd_overlay)
     t = sub.add_parser("tray")
     t.add_argument("--port", type=int, default=8765)
     t.add_argument("--sync-minutes", type=int, default=5)

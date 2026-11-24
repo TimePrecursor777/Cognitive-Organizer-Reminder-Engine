@@ -20,7 +20,11 @@ def _token_has_scopes() -> bool:
     return set(SCOPES) <= set(saved)
 
 
-def get_credentials():
+class SignInNeeded(RuntimeError):
+    """Google wants you to sign in again, and we're in the background so we can't open a browser."""
+
+
+def get_credentials(interactive: bool = True):
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
@@ -33,6 +37,8 @@ def get_credentials():
     if creds and creds.expired and creds.refresh_token:
         creds.refresh(Request())
     else:
+        if not interactive:
+            raise SignInNeeded("Google needs you to sign in again. Press Sync now in the CORE panel.")
         if not credentials_path().exists():
             raise FileNotFoundError(
                 f"Couldn't find {credentials_path()}.\n"
@@ -60,10 +66,11 @@ def _plain(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()[:2000]
 
 
-def fetch_events(days_ahead: int = 90, calendar_id: str = "primary", days_back: int = 30) -> list[Event]:
+def fetch_events(days_ahead: int = 90, calendar_id: str = "primary", days_back: int = 30,
+                 interactive: bool = True) -> list[Event]:
     from googleapiclient.discovery import build
 
-    service = build("calendar", "v3", credentials=get_credentials(), cache_discovery=False)
+    service = build("calendar", "v3", credentials=get_credentials(interactive), cache_discovery=False)
     now = datetime.now(timezone.utc)
     items, page_token = [], None
     while True:

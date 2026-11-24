@@ -44,7 +44,10 @@ def test_fire_due_skips_reminders_older_than_max_age(tmp_path):
 def test_ring_colour_thresholds():
     assert tray.ring_colour(None) == tray.GREY
     assert tray.ring_colour(5) == tray.RED
-    assert tray.ring_colour(20) == tray.AMBER
+    assert tray.ring_colour(6) == tray.AMBER
+    assert tray.ring_colour(15) == tray.AMBER
+    assert tray.ring_colour(16) == tray.GREEN
+    assert tray.ring_colour(20) == tray.GREEN
     assert tray.ring_colour(90) == tray.GREEN
 
 

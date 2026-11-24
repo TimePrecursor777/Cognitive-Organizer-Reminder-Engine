@@ -238,7 +238,8 @@ def task_fields(body: dict) -> dict:
     return fields
 
 
-def sync_now(store: Store) -> int:
+def sync_now(store: Store, interactive: bool = False) -> int:
+    """Download the calendar. Only a click (interactive=True) may open a browser to sign in to Google."""
     try:
         from .gcal import fetch_events
     except ModuleNotFoundError as exc:  # usually: CORE was started with the wrong Python
@@ -246,7 +247,7 @@ def sync_now(store: Store) -> int:
             f"CORE is running with a Python that is missing '{exc.name}' ({sys.executable}). "
             "Start it with the Python from your .venv-core, or run: pip install -r desktop/requirements.txt"
         ) from exc
-    events = fetch_events()
+    events = fetch_events(interactive=interactive)
     store.replace_events(events)
     return len(events)
 
@@ -482,7 +483,7 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
             store = Store(db)
             if self.path == "/api/sync":
                 try:
-                    count = sync_now(store)
+                    count = sync_now(store, interactive=True)
                 except Exception as exc:  # show the reason in the page
                     return self._json(500, {"error": str(exc)})
                 return self._json(200, {"synced": count})

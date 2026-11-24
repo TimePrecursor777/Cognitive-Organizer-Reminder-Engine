@@ -13,7 +13,7 @@ import time
 import webbrowser
 from datetime import datetime, timedelta
 
-from . import notifier, panel, rules, runway
+from . import notifier, overlay as overlay_mod, panel, rules, runway
 from .config import db_path
 from .models import Reminder
 from .store import Store
@@ -25,7 +25,7 @@ LEDS = 24
 def ring_colour(minutes_left: int | None) -> tuple[int, int, int]:
     if minutes_left is None:
         return GREY
-    return RED if minutes_left < 10 else AMBER if minutes_left < 30 else GREEN
+    return RED if minutes_left <= 5 else AMBER if minutes_left <= 15 else GREEN  # same as the panel ring
 
 
 def make_icon_image(fraction: float = 1.0, colour=GREEN, size: int = 64):
@@ -106,7 +106,7 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
 
     def sync_now(*_):
         try:
-            panel.sync_now(Store(db_path()))
+            panel.sync_now(Store(db_path()), interactive=True)  # a click may open the Google sign-in
             state["sync"] = _now()
         except Exception as exc:
             icon.notify(f"Sync failed: {exc}", "CORE")
@@ -139,6 +139,9 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
     def notify(reminder: Reminder) -> None:
         icon.notify(reminder.message, "CORE reminder")
 
+    cards = overlay_mod.Overlay()
+    cards.start()  # the "time to leave" card; falls back to normal pop-ups if it can't start
+
     def worker():
         last_check = _now()
         while not stop.is_set():
@@ -147,12 +150,21 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
             if sync_minutes > 0 and now - state["sync"] >= timedelta(minutes=sync_minutes):
                 try:
                     panel.sync_now(store)
+                    state["sync_error"] = None
                 except Exception as exc:
                     print(f"Sync failed ({exc}); using saved events.")
+                    if state.get("sync_error") != str(exc):  # tell you once, not every 5 minutes
+                        state["sync_error"] = str(exc)
+                        icon.notify(f"Calendar sync failed: {exc}", "CORE")
                 state["sync"] = now
             store.generate_routine_tasks(now)
             notifier.fire_due(store, last_check, now, notify)
-            notifier.fire_runway(store, now, lambda text: icon.notify(text, "CORE: time to get moving"))
+            use_card = cards.available and store.get_setting("overlay_enabled") != "0"
+            notifier.fire_runway(store, now, lambda text: icon.notify(text, "CORE: time to get moving"),
+                                 skip=("go",) if use_card else ())
+            if use_card:
+                for card in overlay_mod.cards_due(store, now):
+                    cards.show(card)
             last_check = now
             fraction, colour = icon_state(store, now)
             icon.icon = make_icon_image(fraction, colour)
