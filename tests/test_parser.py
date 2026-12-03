@@ -117,3 +117,33 @@ def test_length_in_words_is_read_but_tilde_wins():
     assert parse_capture("study for 2 hours", NOW).minutes == 120
     assert parse_capture("check oven in 3 mins", NOW).minutes is None  # that is a time, not a length
     assert parse_capture("long task ~20m for 3 hours", NOW).minutes is None  # the tag wins
+
+
+def test_countdown_and_length_in_one_line():
+    """"in 5m" is when it starts, "for 1h" is how long it takes, whichever order they come in."""
+    from datetime import timedelta
+    for text in ("Going for bike ride in 5m for an hour", "Going for bike ride in 5m for 60m",
+                 "Going for bike ride in 5m for 1h", "Going for bike ride for 1h in 5m",
+                 "Going for bike ride in 5m, for 1h.", "Going for bike ride in 5m 1h"):
+        c = parse_capture(text, NOW)
+        assert (c.title, c.due, c.minutes) == ("Going for bike ride", NOW + timedelta(minutes=5), 60), text
+
+
+def test_length_after_for_in_many_shapes():
+    cases = {"bike ride for 1h30m": 90, "bike ride for 1.5 hours": 90, "nap for an hour and a half": 90,
+             "read for about 20 mins": 20, "study for 2 hrs": 120, "game for 1 hr 15 mins": 75,
+             "bike ride 1h": 60, "call mum 10m": 10}
+    for text, minutes in cases.items():
+        c = parse_capture(text, NOW)
+        assert c.minutes == minutes, text
+        assert not any(ch.isdigit() for ch in c.title) and "hour" not in c.title, (text, c.title)
+
+
+def test_length_words_that_arent_lengths_stay_put():
+    assert parse_capture("go for a walk", NOW).minutes is None  # "for a walk" isn't a length
+    c = parse_capture("buy 2m of rope", NOW)  # metres, not minutes
+    assert (c.title, c.minutes) == ("buy 2m of rope", None)
+    c = parse_capture("gotta run a 5m run", NOW)  # a length mid-sentence is read but kept in the title
+    assert (c.title, c.minutes) == ("gotta run a 5m run", 5)
+    c = parse_capture("bike ride ~45m for 2 hours", NOW)  # a ~tag still wins
+    assert c.fields["estimated_minutes"] == 45 and c.minutes is None
