@@ -132,7 +132,9 @@ def test_countdown_and_length_in_one_line():
 def test_length_after_for_in_many_shapes():
     cases = {"bike ride for 1h30m": 90, "bike ride for 1.5 hours": 90, "nap for an hour and a half": 90,
              "read for about 20 mins": 20, "study for 2 hrs": 120, "game for 1 hr 15 mins": 75,
-             "bike ride 1h": 60, "call mum 10m": 10}
+             "bike ride 1h": 60, "call mum 10m": 10, "bike ride in 5m lasting an hour": 60,
+             "bike ride lasting 45m in 5m": 45, "movie lasting for 2 hours": 120, "meeting that lasts 30 mins": 30,
+             "essay takes 3h": 180}
     for text, minutes in cases.items():
         c = parse_capture(text, NOW)
         assert c.minutes == minutes, text

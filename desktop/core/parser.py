@@ -25,13 +25,13 @@ _ANCHOR = re.compile(r"(?<!\S)@([A-Za-z][\w-]*)\s+" + _CLOCK + r"(?!\S)", re.I)
 _FILLER = r"(?:(?:about|around|roughly|approx|like)\s+)?"  # "in about 3 mins"
 _RELATIVE = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(?:(\d+)\s*(?:hours?|hrs?|h))?\s*(?:(\d+)\s*(?:minutes?|mins?|m))?(?![\w:])", re.I)
 _RELATIVE_WORDS = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(half an hour|half hour|an hour|a minute|a min)(?![\w:])", re.I)
-# A length after "for": "for an hour", "for 60m", "for 1h", "for 1.5 hours", "for 1h30", "for 1 hr 20 mins".
+# A length after "for" / "lasting" / "takes": "for an hour", "lasting 1h", "takes 20 mins", "for 60m", "for 1h", "for 1.5 hours", "for 1h30", "for 1 hr 20 mins".
 # "in 5m" is a countdown to the start; "for 1h" is how long it lasts. Both can sit in one line.
 _SPAN = (r"(?:(?P<words>an hour and a half|half an hour|half hour|an hour|a couple of hours|a couple hours"
          r"|a minute|a min|a few minutes|a few mins)"
          r"|(?P<h>\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)(?:\s*(?:and\s+)?(?P<hm>\d+)\s*(?:minutes?|mins?|m)?)?"
          r"|(?P<m>\d+)\s*(?:minutes?|mins?|m))")
-_FOR_LENGTH = re.compile(r"(?<!\S)for\s+" + _FILLER + _SPAN + r"(?![\w:])", re.I)
+_FOR_LENGTH = re.compile(r"(?<!\S)(?:(?:lasting|lasts|that\s+lasts)(?:\s+for)?|for|takes|taking)\s+" + _FILLER + _SPAN + r"(?![\w:])", re.I)
 # a bare short length with no "for": "bike ride 1h", "call mum 10m", "nap 1h30"
 _BARE_LENGTH = re.compile(r"(?<![\w~:.])(?:(?P<h>\d+(?:\.\d+)?)h(?:(?P<hm>\d+)m?)?|(?P<m>\d+)(?:m|mins?))(?![\w:])(?!\s+of\b)", re.I)
 SPAN_ANSWER = re.compile(_FILLER + _SPAN, re.I)  # a reply on its own: "1h", "90", "an hour and a half"
