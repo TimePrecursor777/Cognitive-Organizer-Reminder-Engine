@@ -198,3 +198,8 @@ The third tab lets you manage daily routines (chores CORE adds each day), your h
 ## Google Maps trip lengths (optional)
 
 In the Routines & bus tab, add your home address and a Google Maps API key (Routes API). Then when you type something like "drop the form at the gym", CORE looks up the bus trip itself instead of asking you. Only your home address and the place name are sent to Google, and only when a key is set. The key is kept in CORE's local database, not in the repo.
+
+## Android phone app
+
+See [`android/README.md`](android/README.md): install the app, pair it with CORE from the
+panel's Routines tab, and use Tailscale to reach CORE when you're away from home.

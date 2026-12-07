@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import rules, schedule, tasks
+from . import phone_api, rules, schedule, tasks
 from . import runway as runway_mod
 from .config import db_path
 from .models import Event
@@ -280,7 +280,7 @@ def save_event_now(store: Store, body: dict) -> Event:
     return event
 
 
-SETUP_PREFIXES = ("/api/routine/", "/api/setting", "/api/place/", "/api/bus/", "/api/maps")
+SETUP_PREFIXES = ("/api/routine/", "/api/setting", "/api/place/", "/api/bus/", "/api/maps", "/api/phone/")
 SETTING_KEYS = {"default_walk_buffer_minutes": (0, 60), "bus_stop_cushion_minutes": (0, 30)}
 
 
@@ -318,6 +318,7 @@ def setup_state(store: Store, timetable=None) -> dict:
                 "destinations": [{"name": n, "stop_id": sid, "stop": stop_name(sid), "walk": w}
                                  for n, sid, w in store.destinations()]},
         "places": [{"name": n, "minutes": m} for n, m in store.places().items()],
+        "phone": phone_api.info(store),
     }
 
 
@@ -377,6 +378,13 @@ def setup_action(store: Store, path: str, body: dict, timetable=None) -> dict:
         where = (place or "Hamilton Transport Centre") + (", " + store.get_setting("maps_region_hint") if store.get_setting("maps_region_hint") else "")
         return {"minutes": found[0] if found else None, "mode": found[1] if found else None,
                 "from": store.get_setting("home_address"), "to": where}
+    if path == "/api/phone/pair":
+        phone_api.pair(store)
+        phone_api.ensure_running(store)
+        return phone_api.info(store)
+    if path == "/api/phone/unpair":
+        phone_api.unpair(store)
+        return phone_api.info(store)
     if path == "/api/place/set":
         if not name:
             raise ValueError("Give the place a name.")
@@ -574,6 +582,7 @@ def run(port: int = DEFAULT_PORT, open_browser: bool = True, sync_minutes: int =
 
     if sync_minutes > 0:
         threading.Thread(target=auto_sync, daemon=True).start()
+    phone_api.ensure_running(Store(db_path()))
     print(f"CORE control panel running at {url}  (Ctrl+C to stop)")
     if open_browser:
         webbrowser.open(url)

@@ -452,6 +452,15 @@
       <div id="mMsg" class="note"></div>
     </section>
     <section class="card">
+      <h2>Phone app</h2>
+      <div class="note">Pair the CORE Android app with this PC. The phone then sees your tasks and the next 7 days, can add and tick off tasks, and pops up reminders by itself, even when this PC is off. Pairing again makes a new code and unpairs the old phone.</div>
+      <div id="phInfo" style="margin-top:8px"></div>
+      <div class="srow">
+        <button id="phPair" class="primary" type="button">Pair a phone</button>
+        <button id="phUnpair" type="button" hidden>Unpair</button>
+      </div>
+    </section>
+    <section class="card">
       <h2>Settings &amp; saved trips</h2>
       <div class="srow">
         <label>Walk buffer (minutes to leave the house) <input id="sWalk" type="number" min="0" max="60" style="width:64px"></label>
@@ -1051,6 +1060,12 @@ function renderSetup() {
   $("mKey").placeholder = m.has_key ? (m.key_ok ? "API key saved (type to replace)" : "Saved key looks wrong: remove it and paste again") : "API key";
   $("mMsg").textContent = m.has_key && !m.key_ok ? "The saved key doesn't look like a Google API key (it should start with AIza and be 39 characters). Press Remove key, then paste it again." : $("mMsg").textContent; $("mClear").hidden = !m.has_key;
   for (const [id, v] of [["sWalk", d.settings.walk], ["sCush", d.settings.cushion]]) if (document.activeElement !== $(id)) $(id).value = v;
+  const ph = d.phone;
+  $("phInfo").innerHTML = ph.paired
+    ? `<div class="lrow"><span class="grow"><b>At home (same Wi-Fi):</b> ${esc(ph.address)}${ph.away_address ? `<br><b>Away (Tailscale):</b> ${esc(ph.away_address)}` : ""}<br><b>Code:</b> <code>${esc(ph.code)}</code></span></div>`
+      + (ph.running ? "" : `<div class="note">The phone link isn't running. Restart CORE.</div>`)
+    : `<div class="note">No phone paired.</div>`;
+  $("phPair").textContent = ph.paired ? "New code" : "Pair a phone"; $("phUnpair").hidden = !ph.paired;
 }
 async function setupPost(path, body, ok) {
   try { await post(path, body); if (ok) ok(); await loadSetup(); say("Saved."); }
@@ -1069,6 +1084,8 @@ $("mTest").onclick = async () => {
       : `Works: about ${d.minutes} min ${d.mode === "TRANSIT" ? "by bus" : "by car (no bus route found)"} from home to ${to}.`; }
   catch (e) { $("mMsg").textContent = e.message; }
 };
+$("phPair").onclick = () => setupPost("/api/phone/pair", {});
+$("phUnpair").onclick = () => setupPost("/api/phone/unpair", {});
 $("pForm").onsubmit = ev => { ev.preventDefault();
   setupPost("/api/place/set", {name: $("pName").value, minutes: $("pMin").value}, () => { $("pName").value = ""; }); };
 for (const [id, key] of [["sWalk", "default_walk_buffer_minutes"], ["sCush", "bus_stop_cushion_minutes"]])

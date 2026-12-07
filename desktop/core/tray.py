@@ -13,7 +13,7 @@ import time
 import webbrowser
 from datetime import datetime, timedelta
 
-from . import notifier, panel, rules, runway
+from . import notifier, panel, phone_api, rules, runway
 from .config import db_path
 from .models import Reminder
 from .store import Store
@@ -97,6 +97,7 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
         webbrowser.open(url)
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    phone_api.ensure_running(Store(db_path()))
 
     stop = threading.Event()
     state = {"sync": datetime.min.replace(tzinfo=_now().tzinfo)}
