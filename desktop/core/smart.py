@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from . import ai, maps, tasks
-from .parser import parse_capture
+from .parser import SPAN_ANSWER, parse_capture, span_minutes
 from .store import Store
 
 
@@ -89,7 +89,7 @@ def _save_rule(store: Store, text: str, now: datetime, timetable=None, minutes: 
 
 def get_client(store: Store):
     return ai.OllamaClient(model=store.get_setting("ai_model") or ai.DEFAULT_MODEL,
-                           keep_alive=store.get_setting("ai_keep_alive") or "5m")
+                           keep_alive=store.get_setting("ai_keep_alive") or ai.DEFAULT_KEEP_ALIVE)
 
 
 def warm_up(store: Store) -> None:
@@ -113,11 +113,51 @@ def parse_length_answer(text: str) -> int:
         return 30
     if t in ("an hour", "hour"):
         return 60
-    m = re.fullmatch(r"(\d+)\s*(h|hr|hrs|hours?|m|mins?|minutes?)?", t)
+    if t.isdigit():
+        return min(max(int(t), 1), 480)
+    m = SPAN_ANSWER.fullmatch(t)  # "45m", "1h", "1h30", "1.5 hours", "an hour and a half"
     if not m:
         raise ValueError("Answer with a length like 30, 45m or 1h (or type skip).")
-    n = int(m[1]) * (60 if (m[2] or "").startswith("h") else 1)
-    return min(max(n, 1), 480)
+    return span_minutes(m)
+
+
+# Usual lengths for everyday things, so CORE doesn't ask "how long?" for a bike ride every time.
+# Matched on whole words in the title; the first match wins. Say "for 30m" in the sentence to override.
+TYPICAL_MINUTES = (
+    (("bike", "cycle", "cycling", "ride"), 60), (("gym", "workout", "training"), 60),
+    (("run", "jog", "jogging", "running"), 30), (("walk", "walking"), 30),
+    (("movie", "film"), 120), (("game", "games", "gaming"), 60), (("nap",), 30),
+    (("study", "homework", "assignment", "revise", "revision"), 60), (("read", "reading"), 30),
+    (("cook", "cooking", "dinner"), 45), (("lunch",), 30), (("breakfast",), 15),
+    (("shop", "shopping", "groceries", "supermarket"), 45), (("shower",), 15), (("bath",), 30),
+    (("laundry", "washing"), 15), (("dishes",), 15), (("tidy", "clean", "vacuum", "hoover"), 30),
+    (("call", "phone", "ring", "text", "email", "message"), 10), (("stretch", "meditate"), 10),
+    (("feed",), 5), (("bins", "rubbish"), 5),
+)
+_FILLER_WORDS = {"going", "go", "goin", "gonna", "to", "for", "a", "an", "the", "my", "i", "im", "i'm",
+                 "have", "got", "gotta", "need", "do", "some", "quick", "little", "will", "must", "should"}
+
+
+def activity_key(title: str) -> str:
+    """"Going for a bike ride" -> "bike ride": the words that say what the activity is."""
+    words = re.findall(r"[a-z']+", title.lower())
+    return " ".join(w for w in words if w not in _FILLER_WORDS)
+
+
+def usual_length(store: Store, title: str) -> tuple[int, str] | None:
+    """(minutes, where it came from) for an activity CORE already knows, or None.
+    An answer you gave before for the same activity wins over the built-in list."""
+    key = activity_key(title)
+    if not key:
+        return None
+    remembered = store.get_setting("length:" + key)
+    if remembered and remembered.isdigit():
+        return int(remembered), "remembered"
+    words = set(key.split())
+    for names, minutes in TYPICAL_MINUTES:
+        if words & set(names):
+            return minutes, "usual"
+    return None
 
 
 def capture(store: Store, text: str, now: datetime, answers: dict | None = None, client=None,
@@ -133,9 +173,25 @@ def capture(store: Store, text: str, now: datetime, answers: dict | None = None,
     length = rule.minutes
     if length is None and LENGTH_KEY in answers:
         length = parse_length_answer(answers[LENGTH_KEY])
+        if str(answers[LENGTH_KEY]).strip().lower() not in ("", "skip", "dunno", "idk", "?") \
+                and activity_key(rule.title):
+            store.set_setting("length:" + activity_key(rule.title), length)  # don't ask again next time
+    guessed = ""
     if length is None and ask_length:
-        return Result(needs=[{"place": LENGTH_KEY,
-                              "question": f'How long will "{rule.title}" take? (like 30, 45m or 1h, or skip)'}])
+        usual = usual_length(store, rule.title)
+        if usual is None:
+            return Result(needs=[{"place": LENGTH_KEY,
+                                  "question": f'How long will "{rule.title}" take? (like 30, 45m or 1h, or skip)'}])
+        length = usual[0]
+        guessed = f' · guessed {length}m (add "for 30m" to change it)'
+    result = _capture_with_length(store, text, rule, now, answers, client, timetable, length)
+    if result.task_id is not None:
+        result.summary += guessed
+    return result
+
+
+def _capture_with_length(store: Store, text: str, rule, now: datetime, answers: dict, client, timetable,
+                         length: int | None) -> Result:
     if store.get_setting("ai_enabled") != "1":
         return _save_rule(store, text, now, minutes=length)
     client = client or get_client(store)

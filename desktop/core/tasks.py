@@ -142,6 +142,8 @@ def reminders_for_task(task: Task, parent: Task | None = None) -> list[Reminder]
     def at(day, t=REMIND_AT):
         return datetime.combine(day, t, tzinfo=tz)
 
+    if task.category == "reminder":  # a plain "remind me at 7pm" (e.g. said to Buster): one nudge, on time
+        return [Reminder(ev, task.due, "reminder", f"Reminder: {task.title}")]
     if task.parent_id is not None:
         name = f"Step for {parent.title}: {task.title}" if parent else f"Step: {task.title}"
         return [Reminder(ev, at(task.due.date()), "step-due", f"{name} (due today)")]

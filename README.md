@@ -162,10 +162,10 @@ You can type a normal sentence, like `I have to deliver metal before my 4pm appo
 
 Setup (once):
 1. Install Ollama from https://ollama.com.
-2. In a terminal: `ollama pull qwen2.5:3b` (about 2 GB).
+2. In a terminal: `ollama pull qwen3:8b` (about 5 GB). It's the same model the Buster voice assistant uses, so the two share one copy on your graphics card.
 3. Check with `python -m core ai`.
 
-The model is unloaded from your graphics card five minutes after you stop using it (and loaded in the background when you click the capture box), so games aren't affected. Without Ollama, sentences are saved as plain tasks and tags (`~3m !leave @bus 14:30`) still work. Turn it off with `python -m core setting ai_enabled 0`; change the model with `python -m core setting ai_model <name>`; change how long it stays loaded with `python -m core setting ai_keep_alive 2m`.
+The model is unloaded from your graphics card 30 minutes after the last use (the same as Buster), and loaded in the background when you click the capture box. If that's too long while gaming, shorten it with `python -m core setting ai_keep_alive 5m`, or use the lighter `qwen2.5:3b`. Without Ollama, sentences are saved as plain tasks and tags (`~3m !leave @bus 14:30`) still work. Turn it off with `python -m core setting ai_enabled 0`; change the model with `python -m core setting ai_model <name>`; change how long it stays loaded with `python -m core setting ai_keep_alive 2m`.
 
 ## Bus timetable (BUSIT)
 

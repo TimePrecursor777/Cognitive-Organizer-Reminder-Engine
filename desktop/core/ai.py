@@ -5,7 +5,7 @@ mean, and where you have to go. Everything that needs arithmetic (trip length,
 departure times) is done by ordinary code in `smart.py` and `runway.py`.
 
 Nothing leaves your PC: Ollama listens on 127.0.0.1 and the model runs locally.
-Install: https://ollama.com, then `ollama pull qwen2.5:3b` (about 2 GB).
+Install: https://ollama.com, then `ollama pull qwen3:8b` (about 5 GB, shared with Buster).
 """
 import json
 import urllib.error
@@ -14,7 +14,10 @@ from dataclasses import dataclass
 from datetime import datetime
 
 DEFAULT_HOST = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "qwen2.5:3b"
+# The same model the Buster voice assistant uses, so only one model sits on the graphics card.
+DEFAULT_MODEL = "qwen3:8b"
+# Buster keeps the model loaded for 30 minutes; a shorter time here would cut that short.
+DEFAULT_KEEP_ALIVE = "30m"
 
 SYSTEM = """You turn one casual sentence about something a person has to do into JSON.
 Reply with JSON only, with exactly these keys:
@@ -46,7 +49,7 @@ class Understanding:
 
 class OllamaClient:
     def __init__(self, host: str = DEFAULT_HOST, model: str = DEFAULT_MODEL,
-                 keep_alive: str = "5m", timeout: float = 90.0):
+                 keep_alive: str = DEFAULT_KEEP_ALIVE, timeout: float = 90.0):
         self.host, self.model, self.keep_alive, self.timeout = host.rstrip("/"), model, keep_alive, timeout
 
     def _request(self, path: str, payload: dict | None, timeout: float):
@@ -74,6 +77,8 @@ class OllamaClient:
         payload = {"model": self.model, "stream": False, "format": "json",
                    "keep_alive": self.keep_alive, "options": {"temperature": 0, "num_predict": 160},
                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        if self.model.startswith("qwen3"):  # Qwen3 "thinks" for seconds first unless told not to
+            payload["think"] = False
         try:
             return self._request("/api/chat", payload, self.timeout)["message"]["content"]
         except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
