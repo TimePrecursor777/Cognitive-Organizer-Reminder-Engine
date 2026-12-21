@@ -190,3 +190,14 @@ class AskLengthTests(unittest.TestCase):
         self.assertEqual([smart.parse_length_answer(x) for x in ("30", "45m", "1h", "half hour", "skip", "")], [30, 45, 60, 30, 5, 5])
         with self.assertRaises(ValueError):
             smart.parse_length_answer("soon")
+
+
+def test_qwen3_is_asked_not_to_think_and_others_are_left_alone():
+    from core import ai
+    sent = []
+    for model in ("qwen3:8b", "qwen2.5:3b"):
+        client = ai.OllamaClient(model=model)
+        client._request = lambda path, payload, timeout: sent.append(payload) or {"message": {"content": "{}"}}
+        client.chat("system", "user")
+    assert sent[0]["think"] is False and "think" not in sent[1]
+    assert sent[0]["keep_alive"] == "30m"

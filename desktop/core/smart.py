@@ -89,7 +89,7 @@ def _save_rule(store: Store, text: str, now: datetime, timetable=None, minutes: 
 
 def get_client(store: Store):
     return ai.OllamaClient(model=store.get_setting("ai_model") or ai.DEFAULT_MODEL,
-                           keep_alive=store.get_setting("ai_keep_alive") or "5m")
+                           keep_alive=store.get_setting("ai_keep_alive") or ai.DEFAULT_KEEP_ALIVE)
 
 
 def warm_up(store: Store) -> None:
