@@ -13,7 +13,7 @@ import time
 import webbrowser
 from datetime import datetime, timedelta
 
-from . import notifier, panel, rules, runway
+from . import gcal, notifier, panel, rules, runway
 from .config import db_path
 from .models import Reminder
 from .store import Store
@@ -104,12 +104,33 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
     def open_panel(*_):
         webbrowser.open(url)
 
+    def ask_to_sign_in():
+        """Pop up once each time the sign-in stops working (not every 5 minutes)."""
+        if not state.get("asked"):
+            state["asked"] = True
+            icon.notify("Your Google sign-in has expired. Right-click the CORE icon and choose "
+                        "'Sign in to Google'.", "CORE: sign in again")
+
     def sync_now(*_):
         try:
             panel.sync_now(Store(db_path()))
             state["sync"] = _now()
+        except gcal.SignInNeeded:
+            state["asked"] = False
+            ask_to_sign_in()
         except Exception as exc:
             icon.notify(f"Sync failed: {exc}", "CORE")
+
+    def sign_in(*_):
+        def done(error):
+            if error:
+                icon.notify(f"Google sign-in didn't finish: {error}", "CORE")
+            else:
+                state["asked"] = False
+                state["sync"] = _now()
+                icon.notify("Signed in to Google. Your calendar is synced.", "CORE")
+        if not panel.start_sign_in(on_done=done):
+            icon.notify("A Google sign-in window is already open in your browser.", "CORE")
 
     def done_top(*_):
         store = Store(db_path())
@@ -131,6 +152,7 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
             pystray.MenuItem("Open panel", open_panel, default=True),
             pystray.MenuItem("Mark top task done", done_top),
             pystray.MenuItem("Sync now", sync_now),
+            pystray.MenuItem("Sign in to Google", sign_in),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit CORE", quit_app),
         ),
@@ -147,6 +169,9 @@ def run(port: int = panel.DEFAULT_PORT, sync_minutes: int = 5) -> None:
             if sync_minutes > 0 and now - state["sync"] >= timedelta(minutes=sync_minutes):
                 try:
                     panel.sync_now(store)
+                    state["asked"] = False
+                except gcal.SignInNeeded:
+                    ask_to_sign_in()
                 except Exception as exc:
                     print(f"Sync failed ({exc}); using saved events.")
                 state["sync"] = now
