@@ -228,3 +228,13 @@ def test_split_tag_makes_steps_when_there_is_room(tmp_path):
     r2 = smart.capture(s, "Quick thing !split tomorrow", NOW)
     assert "not split" in r2.summary
     assert not any(t.parent_id == r2.task_id for t in s.tasks())
+
+
+def test_reminder_category_gets_one_nudge_on_time():
+    from datetime import datetime, timezone
+    from core import tasks as tasks_mod
+    from core.models import Task
+    due = datetime(2026, 12, 21, 19, 0, tzinfo=timezone.utc)
+    t = Task(id=1, title="Call Mum", due=due, parent_id=None, done=False, created=due, category="reminder")
+    out = tasks_mod.reminders_for_task(t)
+    assert [(r.at, r.message) for r in out] == [(due, "Reminder: Call Mum")]
