@@ -118,6 +118,7 @@ def build_state(store: Store, now: datetime, min_gap: timedelta = schedule.MIN_G
              "first": ev(i.first), "second": ev(i.second)}
             for i in issues
         ],
+        "google": google_state(),
         "tasks": tasks_state(store, now),
         "runway": runway_state(store, events, now),
         "now": happening_now(store, events, now),
@@ -239,6 +240,8 @@ def task_fields(body: dict) -> dict:
 
 
 def sync_now(store: Store) -> int:
+    """Download events from Google. Never opens the browser: if the sign-in has expired this raises
+    gcal.SignInNeeded (after deleting the stale token.json), and the panel or tray asks you to sign in."""
     try:
         from .gcal import fetch_events
     except ModuleNotFoundError as exc:  # usually: CORE was started with the wrong Python
@@ -246,9 +249,47 @@ def sync_now(store: Store) -> int:
             f"CORE is running with a Python that is missing '{exc.name}' ({sys.executable}). "
             "Start it with the Python from your .venv-core, or run: pip install -r desktop/requirements.txt"
         ) from exc
-    events = fetch_events()
+    events = fetch_events(interactive=False)
     store.replace_events(events)
     return len(events)
+
+
+def google_state() -> dict:
+    """Whether the panel should show the "Sign in to Google" banner."""
+    from .gcal import status
+    return {"signin_needed": status["needed"], "signing_in": status["signing_in"], "message": status["message"]}
+
+
+def start_sign_in(db=None, on_done=None) -> bool:
+    """Open the browser to sign in to Google again, in the background, then sync.
+
+    Returns False if a sign-in window is already open. `on_done(error_or_None)` is called at the end.
+    """
+    from . import gcal
+    if gcal.status["signing_in"]:
+        return False
+    gcal.status["signing_in"] = True  # so a second click straight away doesn't open a second window
+
+    def work():
+        error = None
+        try:
+            gcal.sign_in()
+            sync_now(Store(db or db_path()))
+        except Exception as exc:  # closed the browser, offline, no credentials.json...
+            error = exc
+            print(f"Google sign-in didn't finish ({exc}).")
+        finally:
+            gcal.status["signing_in"] = False
+        if on_done:
+            on_done(error)
+
+    threading.Thread(target=work, daemon=True).start()
+    return True
+
+
+def _is_sign_in_needed(exc: Exception) -> bool:
+    from .gcal import SignInNeeded  # gcal only loads the Google packages when it talks to Google
+    return isinstance(exc, SignInNeeded)
 
 
 def save_event_now(store: Store, body: dict) -> Event:
@@ -275,7 +316,7 @@ def save_event_now(store: Store, body: dict) -> Event:
         raise RuntimeError(f"CORE is missing '{exc.name}'; start it with the Python from your .venv-core.") from exc
     event = gcal.save_event(
         title, start, end, all_day, str(body.get("location", "")).strip()[:300],
-        str(body.get("description", "")).strip()[:2000], str(body.get("id") or "") or None)
+        str(body.get("description", "")).strip()[:2000], str(body.get("id") or "") or None, interactive=False)
     store.upsert_event(event)
     return event
 
@@ -411,7 +452,7 @@ def delete_event_now(store: Store, event_id: str) -> bool:
         from . import gcal
     except ModuleNotFoundError as exc:
         raise RuntimeError(f"CORE is missing '{exc.name}'; start it with the Python from your .venv-core.") from exc
-    gcal.delete_event(event_id)
+    gcal.delete_event(event_id, interactive=False)
     return store.delete_event(event_id)
 
 
@@ -438,6 +479,11 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
 
         def _json(self, code: int, data: dict):
             self._send(code, json.dumps(data).encode(), "application/json")
+
+        def _google_error(self, exc: Exception):
+            if _is_sign_in_needed(exc):  # the page shows the "Sign in to Google" banner
+                return self._json(401, {"error": str(exc), "signin": True})
+            return self._json(500, {"error": str(exc)})
 
         def do_GET(self):
             if not self._host_ok():
@@ -484,15 +530,21 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 try:
                     count = sync_now(store)
                 except Exception as exc:  # show the reason in the page
-                    return self._json(500, {"error": str(exc)})
+                    return self._google_error(exc)
                 return self._json(200, {"synced": count})
+            if self.path == "/api/signin":
+                try:
+                    started = start_sign_in(db)
+                except Exception as exc:
+                    return self._json(500, {"error": str(exc)})
+                return self._json(200, {"started": started})
             if self.path == "/api/event/save":
                 try:
                     event = save_event_now(store, body)
                 except ValueError as exc:
                     return self._json(400, {"error": str(exc)})
                 except Exception as exc:  # Google refused, no sign-in, offline...
-                    return self._json(500, {"error": str(exc)})
+                    return self._google_error(exc)
                 return self._json(200, {"id": event.id})
             if self.path.startswith(SETUP_PREFIXES):
                 try:
@@ -507,7 +559,7 @@ def make_server(port: int = DEFAULT_PORT, db=None) -> ThreadingHTTPServer:
                 except ValueError as exc:
                     return self._json(400, {"error": str(exc)})
                 except Exception as exc:
-                    return self._json(500, {"error": str(exc)})
+                    return self._google_error(exc)
                 return self._json(200, {"ok": ok})
             if self.path == "/api/done":
                 key = str(body.get("key", ""))
@@ -568,7 +620,7 @@ def run(port: int = DEFAULT_PORT, open_browser: bool = True, sync_minutes: int =
         while not stop.is_set():
             try:
                 sync_now(Store(db_path()))
-            except Exception as exc:
+            except Exception as exc:  # an expired sign-in shows a banner in the panel
                 print(f"Auto-sync failed ({exc}); using saved events.")
             stop.wait(sync_minutes * 60)
 

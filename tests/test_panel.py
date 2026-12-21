@@ -310,7 +310,8 @@ def test_save_event_adds_and_edits(tmp_path, monkeypatch):
     store = make_store(tmp_path, [])
     seen = {}
 
-    def fake_save(title, start, end, all_day=False, location="", description="", event_id=None, calendar_id="primary"):
+    def fake_save(title, start, end, all_day=False, location="", description="", event_id=None, calendar_id="primary",
+                  interactive=True):
         seen.update(title=title, all_day=all_day, event_id=event_id, location=location)
         return Event(event_id or "new1", title, start, end, all_day, "primary", location, description, "")
 
@@ -385,7 +386,7 @@ def test_delete_event(tmp_path, monkeypatch):
     from core import gcal
     store = make_store(tmp_path, [ev("a", 60), ev("b", 120)])
     gone = []
-    monkeypatch.setattr(gcal, "delete_event", lambda event_id, calendar_id="primary": gone.append(event_id))
+    monkeypatch.setattr(gcal, "delete_event", lambda event_id, calendar_id="primary", interactive=True: gone.append(event_id))
     assert panel.delete_event_now(store, "a") and gone == ["a"]
     assert [e.id for e in store.events()] == ["b"]
     with pytest.raises(ValueError):

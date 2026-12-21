@@ -235,6 +235,10 @@
   .note { font-size: 13px; color: var(--muted); }
   #msg { font-size: 13px; color: var(--muted); }
   #msg.error { color: var(--bad); }
+  #signinBar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 8px 0 0;
+               padding: 10px 14px; border: 1px solid var(--bad); border-radius: 10px; font-size: 14px; }
+  #signinBar[hidden] { display: none; }
+  #signinBar span { flex: 1; min-width: 200px; }
 </style>
 </head>
 <body>
@@ -263,6 +267,10 @@
     </div>
   </div>
 </header>
+<div id="signinBar" role="alert" hidden>
+  <span id="signinText">Your Google sign-in has expired, so CORE can't sync your calendar.</span>
+  <button id="signinBtn" class="primary" type="button">Sign in to Google</button>
+</div>
 <div id="bar">
   <div class="tile" id="tNext">
     <svg id="ringS" viewBox="0 0 200 200" role="img" aria-label="Countdown ring"></svg>
@@ -613,8 +621,20 @@ function fadeText(id, text) {
   el._fade = setTimeout(() => { el.textContent = text; el.style.opacity = 1; }, 230);
 }
 
+function renderSignIn(g) {
+  const bar = $("signinBar"), wasHidden = bar.hidden;
+  bar.hidden = !(g && (g.signin_needed || g.signing_in));
+  if (bar.hidden) return;
+  $("signinText").textContent = g.signing_in
+    ? "Finish signing in on the Google page that opened in your browser. This banner goes away once you're done."
+    : (g.message || "Your Google sign-in has expired, so CORE can't sync your calendar.");
+  $("signinBtn").disabled = !!g.signing_in;
+  if (wasHidden) setTimeout(() => window.measureTop && window.measureTop(), 0);
+}
+
 function render(s) {
   setTimeout(() => window.measureTop && window.measureTop(), 0);
+  renderSignIn(s.google);
   const n = s.next;
   drawRing(n ? n.start : null);
   renderTasks(s.tasks || {});
@@ -752,6 +772,14 @@ $("sync").onclick = async () => {
   try { const d = await post("/api/sync"); say(`Synced ${d.synced} events`); }
   catch (e) { say(`Sync failed: ${e.message}`, true); }
   $("sync").disabled = false; load(); if (!$("calView").hidden) loadCal();
+};
+$("signinBtn").onclick = async () => {
+  $("signinBtn").disabled = true;
+  try {
+    const d = await post("/api/signin");
+    say(d.started ? "A Google sign-in page opened in your browser." : "A Google sign-in page is already open in your browser.");
+  } catch (e) { say(`Couldn't start sign-in: ${e.message}`, true); $("signinBtn").disabled = false; }
+  load();
 };
 $("active").onclick = async ev => {
   const key = ev.target.dataset && ev.target.dataset.key;
