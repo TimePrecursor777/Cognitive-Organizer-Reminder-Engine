@@ -1,7 +1,7 @@
 import json
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "desktop"))
@@ -201,3 +201,46 @@ def test_qwen3_is_asked_not_to_think_and_others_are_left_alone():
         client.chat("system", "user")
     assert sent[0]["think"] is False and "think" not in sent[1]
     assert sent[0]["keep_alive"] == "30m"
+
+
+class UsualLengthTests(unittest.TestCase):
+    def _store(self, d):
+        return Store(Path(d) / "t.db")
+
+    def test_written_length_and_countdown_need_no_question(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            s = self._store(d)
+            r = smart.capture(s, "Going for bike ride in 5m for 1h", NOW, ask_length=True)
+            self.assertEqual(r.needs, [])
+            t = s.get_task(r.task_id)
+            self.assertEqual((t.title, t.estimated_minutes, t.due), ("Going for bike ride", 60, NOW + timedelta(minutes=5)))
+            self.assertNotIn("guessed", r.summary)
+
+    def test_common_activities_get_a_usual_length_instead_of_a_question(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            s = self._store(d)
+            r = smart.capture(s, "going for a bike ride in 5m", NOW, ask_length=True)
+            self.assertEqual(r.needs, [])
+            self.assertEqual(s.get_task(r.task_id).estimated_minutes, 60)
+            self.assertIn("guessed 60m", r.summary)
+            r = smart.capture(s, "feed the dog", NOW, ask_length=True)
+            self.assertEqual(s.get_task(r.task_id).estimated_minutes, 5)
+
+    def test_an_answer_is_remembered_for_next_time(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            s = self._store(d)
+            r = smart.capture(s, "make pie", NOW, ask_length=True)
+            self.assertEqual(r.needs[0]["place"], smart.LENGTH_KEY)
+            smart.capture(s, "make pie", NOW, {smart.LENGTH_KEY: "1h30"}, ask_length=True)
+            r = smart.capture(s, "gonna make pie tmr", NOW, ask_length=True)  # same activity, no question
+            self.assertEqual(r.needs, [])
+            self.assertEqual(s.get_task(r.task_id).estimated_minutes, 90)
+            smart.capture(s, "make a cake", NOW, {smart.LENGTH_KEY: "skip"}, ask_length=True)
+            self.assertEqual(smart.capture(s, "make a cake", NOW, ask_length=True).needs[0]["place"], smart.LENGTH_KEY)
+
+    def test_activity_key(self):
+        self.assertEqual(smart.activity_key("Going for a bike ride"), "bike ride")
+        self.assertEqual(smart.activity_key("gonna make pie"), "make pie")

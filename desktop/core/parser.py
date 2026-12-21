@@ -4,6 +4,7 @@
     @bus 14:30                        -> an anchor event at 14:30 (tomorrow if that has passed)
     Call the bank in 20m              -> due in 20 minutes
     Read chapter 4 tomorrow 9am #uni  -> due tomorrow at 9 AM, category uni
+    Bike ride in 5m for an hour       -> starts in 5 minutes ("in" = countdown), takes 60 ("for" = length)
 
 Tags can sit anywhere in the line; whatever is left over becomes the title.
 """
@@ -22,8 +23,21 @@ _CATEGORY = re.compile(r"(?<!\S)#([A-Za-z][\w-]*)(?!\S)")
 _CLOCK = r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)?"
 _ANCHOR = re.compile(r"(?<!\S)@([A-Za-z][\w-]*)\s+" + _CLOCK + r"(?!\S)", re.I)
 _FILLER = r"(?:(?:about|around|roughly|approx|like)\s+)?"  # "in about 3 mins"
-_RELATIVE = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(?:(\d+)\s*(?:hours?|hrs?|h))?\s*(?:(\d+)\s*(?:minutes?|mins?|m))?(?!\S)", re.I)
-_RELATIVE_WORDS = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(half an hour|half hour|an hour|a minute|a min)(?!\S)", re.I)
+_RELATIVE = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(?:(\d+)\s*(?:hours?|hrs?|h))?\s*(?:(\d+)\s*(?:minutes?|mins?|m))?(?![\w:])", re.I)
+_RELATIVE_WORDS = re.compile(r"(?<!\S)in\s+" + _FILLER + r"(half an hour|half hour|an hour|a minute|a min)(?![\w:])", re.I)
+# A length after "for" / "lasting" / "takes": "for an hour", "lasting 1h", "takes 20 mins", "for 60m", "for 1h", "for 1.5 hours", "for 1h30", "for 1 hr 20 mins".
+# "in 5m" is a countdown to the start; "for 1h" is how long it lasts. Both can sit in one line.
+_SPAN = (r"(?:(?P<words>an hour and a half|half an hour|half hour|an hour|a couple of hours|a couple hours"
+         r"|a minute|a min|a few minutes|a few mins)"
+         r"|(?P<h>\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)(?:\s*(?:and\s+)?(?P<hm>\d+)\s*(?:minutes?|mins?|m)?)?"
+         r"|(?P<m>\d+)\s*(?:minutes?|mins?|m))")
+_FOR_LENGTH = re.compile(r"(?<!\S)(?:(?:lasting|lasts|that\s+lasts)(?:\s+for)?|for|takes|taking)\s+" + _FILLER + _SPAN + r"(?![\w:])", re.I)
+# a bare short length with no "for": "bike ride 1h", "call mum 10m", "nap 1h30"
+_BARE_LENGTH = re.compile(r"(?<![\w~:.])(?:(?P<h>\d+(?:\.\d+)?)h(?:(?P<hm>\d+)m?)?|(?P<m>\d+)(?:m|mins?))(?![\w:])(?!\s+of\b)", re.I)
+SPAN_ANSWER = re.compile(_FILLER + _SPAN, re.I)  # a reply on its own: "1h", "90", "an hour and a half"
+_SPAN_WORDS = {"an hour and a half": 90, "half an hour": 30, "half hour": 30, "an hour": 60,
+               "a couple of hours": 120, "a couple hours": 120, "a minute": 1, "a min": 1,
+               "a few minutes": 5, "a few mins": 5}
 # a length said in plain words: "half hour break", "a 30 minute run", "2 hours of study"
 _LENGTH = re.compile(r"(?<![\w~:])(?:(half an hour|half hour|an hour)|(\d+)\s*-?\s*(hours?|hrs?|minutes?|mins?))(?![\w:])", re.I)
 _LENGTH_WORDS = {"half an hour": 30, "half hour": 30, "an hour": 60}
@@ -79,6 +93,18 @@ def _clock_of(m) -> tuple[int, int] | None:
     if hour is None or not (ampm or minute):
         return None
     return _clock(hour, minute, ampm)
+
+
+def span_minutes(m) -> int:
+    """Minutes in a _FOR_LENGTH or _BARE_LENGTH match, kept between 1 and 8 hours."""
+    words = m.groupdict().get("words")
+    if words:
+        n = _SPAN_WORDS[" ".join(words.lower().split())]
+    elif m["h"]:
+        n = round(float(m["h"]) * 60) + int(m["hm"] or 0)
+    else:
+        n = int(m["m"])
+    return min(max(n, 1), 480)
 
 
 def _parse_when(rest: str, now: datetime):
@@ -153,6 +179,12 @@ def parse_capture(text: str, now: datetime) -> Capture:
         name = m[1].lower()
         fields["category"] = CATEGORY_ALIASES.get(name, name)
 
+    span = None  # "for an hour": how long it takes, read before "in 5m" so the two never mix up
+    if "estimated_minutes" not in fields:
+        m, rest = _cut(_FOR_LENGTH, rest)
+        if m:
+            span = span_minutes(m)
+
     anchor_word = None
     m, rest = _cut(_ANCHOR, rest)
     if m:
@@ -165,13 +197,20 @@ def parse_capture(text: str, now: datetime) -> Capture:
     else:
         due, rest = _parse_when(rest, now)
 
-    title = " ".join(rest.split())
+    if span is None and "estimated_minutes" not in fields and not anchor_word:
+        m = _BARE_LENGTH.search(rest)  # "in 5m" is already gone, so what's left is a length
+        if m:
+            span = span_minutes(m)
+            if not rest[m.end():].strip(" .,;!?"):  # "bike ride 1h" -> "bike ride", but "a 5m run" stays
+                rest = rest[:m.start()]
+
+    title = re.sub(r"\s+([.,;!?])", r"\1", " ".join(rest.split())).strip(" .,;")  # "ride ." -> "ride"
     if not title and anchor_word:
         title = anchor_word.capitalize()
     if not title:
         raise ValueError("Add a title too, for example: Feed cats ~3m !leave")
-    minutes = None
-    if "estimated_minutes" not in fields:
+    minutes = span
+    if minutes is None and "estimated_minutes" not in fields:
         m = _LENGTH.search(rest)
         if m:
             minutes = _LENGTH_WORDS[m[1].lower()] if m[1] else int(m[2]) * (60 if m[3].lower().startswith(("h")) else 1)
